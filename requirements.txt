@@ -1,1 +1,1 @@
-# Nothing to pip install: the build runs inside FreeCAD 1.1, which bundles FreeCAD, Part, Sketcher, PySide, numpy.
+# Nothing to pip install: the build runs inside FreeCAD (1.1 or 26.3+), which bundles FreeCAD, Part, Sketcher, PySide, numpy.

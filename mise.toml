@@ -1,4 +1,4 @@
-# `mise run build` (or `mise tasks`). FreeCAD 1.1 is the only real dependency; override with FREECAD=/path/to/AppImage.
+# `mise run build` (or `mise tasks`). FreeCAD is the only real dependency (1.1, or 26.3 and later: CalVer YY.N); override with FREECAD=/path/to/AppImage.
 
 [env]
 FREECAD = "{{ env.FREECAD | default(value='flatpak run --command=FreeCAD org.freecad.FreeCAD') }}"

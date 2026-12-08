@@ -8,7 +8,7 @@ Extracted from a working multi-part project. It builds out of the box with one e
 
 | Tool | Use |
 |---|---|
-| [FreeCAD 1.1](https://www.freecad.org/downloads.php) | Runs the build. Bundles Python, OCCT, Qt and numpy; nothing to `pip install`. |
+| [FreeCAD](https://www.freecad.org/downloads.php) 1.1 or 26.3+ | Runs the build. Bundles Python, OCCT, Qt and numpy; nothing to `pip install`. |
 | [mise](https://mise.jdx.dev) | Task runner. |
 | [uv](https://docs.astral.sh/uv/) | Runs `ruff` and `ty` with `uvx`. |
 | `xvfb` | Headless build (the build needs FreeCAD's GUI module). |
