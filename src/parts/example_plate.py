@@ -6,24 +6,32 @@ from typing import ClassVar
 from component import Part, PartId
 from helper import expect
 from helper.cad import Shape
-from helper.dims import PrintRotation, Rgb
+from helper.dims import Assumed, Box3, Direction, PrintRotation, Quantity, Rgb, Span, Vec3
 from helper.finish import Cut, Feature, finish
-from helper.geom import box, x_hole
+from helper.geom import box, hole
 
 
 @dataclass(frozen=True)
 class Plate:
-    length: float = 40.0
-    width: float = 20.0
-    thickness: float = 4.0
-    hole_radius: float = 1.0
+    length: Quantity
+    width: Quantity
+    thickness: Quantity
+    hole_radius: Quantity
 
     def __post_init__(self):
-        if not 0 < self.hole_radius * 2 < min(self.width, self.thickness):
+        if not 0 < self.hole_radius.value * 2 < min(self.width.value, self.thickness.value):
             raise ValueError('hole must stay inside the plate, or it splits the solid')
 
 
-PLATE = Plate()
+PLATE = Plate(
+    length=Assumed(40.0, 'example size'),
+    width=Assumed(20.0, 'example size'),
+    thickness=Assumed(4.0, 'example size'),
+    hole_radius=Assumed(1.0, 'example size; under half the thickness or the hole splits the solid'),
+)
+
+PLATE_REGION = Box3(Span(0, PLATE.length.value), Span(0, PLATE.width.value), Span(0, PLATE.thickness.value))
+MIDDLE = Vec3(PLATE.length.value / 2, PLATE.width.value / 2, PLATE.thickness.value / 2)
 
 
 class ExamplePlate(Part[None]):
@@ -33,17 +41,26 @@ class ExamplePlate(Part[None]):
 
     @staticmethod
     def base() -> Shape:
-        return box(0, PLATE.length, 0, PLATE.width, 0, PLATE.thickness)
+        return box(PLATE_REGION)
 
-    features: ClassVar[tuple[Feature, ...]] = ()
+    features: ClassVar[tuple[Feature, ...]] = (
+        Cut(
+            hole(
+                PLATE.hole_radius.value,
+                PLATE.length.value,
+                Vec3(0, PLATE.width.value / 2, PLATE.thickness.value / 2),
+                Direction.X_POS,
+            )
+        ),
+    )
 
     @staticmethod
     def shape(inp: None) -> Shape:
-        cut = x_hole(PLATE.hole_radius, 0, PLATE.width / 2, PLATE.thickness / 2, PLATE.length)
-        return finish(ExamplePlate.base(), (*ExamplePlate.features, Cut(cut)))
+        return finish(ExamplePlate.base(), ExamplePlate.features)
 
     @staticmethod
     def check(shape: Shape, inp: None) -> None:
         expect.single_solid('plate', shape)
-        expect.void('plate hole', shape, PLATE.length / 2, PLATE.width / 2, PLATE.thickness / 2)
-        expect.solid('plate wall', shape, PLATE.length / 2, 1, PLATE.thickness / 2)
+        expect.extent('plate', shape, PLATE_REGION)
+        expect.void('plate hole', shape, MIDDLE)
+        expect.solid('plate wall', shape, Vec3(MIDDLE.x, 1, MIDDLE.z))

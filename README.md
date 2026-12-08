@@ -49,7 +49,7 @@ src/
     cad.py           Protocols for the FreeCAD API this project uses
     dims.py          plain value types: Vec3, Box3, Span, Direction, Joint, Measured, Assumed, ...
     geom.py          OCCT shape helpers
-    pattern.py       linear, grid, polar, mirrored, holes_at
+    pattern.py       linear, grid, polar, holes_at
     partdesign.py    PartDesign and constrained-sketch helpers (rectangle, polygon, rounded_rect, slot)
     finish.py        Fillet, Chamfer, Cut and finish()
     expect.py        named geometry assertions used in check()
@@ -59,6 +59,23 @@ build.FCMacro        entry point; reloads modules, then calls assemblies.build()
 ```
 
 `src/` is flat and imported by absolute name (`from helper.geom import box`).
+
+## Use FreeCAD's own operations
+
+The template wraps only what FreeCAD lacks. Call the rest directly on a `Shape`:
+
+| Want | Call |
+|---|---|
+| Pad, extrude | `face.extrude(vec)` |
+| Revolve | `face.revolve(base, axis, degrees)` |
+| Loft | `Part.makeLoft(wires, solid)` |
+| Sweep | `wire.makePipeShell([profile], solid, frenet)` |
+| Fillet, chamfer | `shape.makeFillet(r, edges)`, `shape.makeChamfer(d, edges)`; list them in `features` |
+| Shell | `shape.makeThickness(faces, offset, tol)` |
+| Mirror | `shape.mirror(base, normal)` |
+| Pocket, hole | `base.cut(tool)`; list it as a `Cut` in `features` |
+
+The template adds `linear`, `grid`, `polar` and `holes_at` (FreeCAD has no shape-level array), constrained sketch profiles, `EdgeSelector` and `expect`.
 
 ## Add a part
 

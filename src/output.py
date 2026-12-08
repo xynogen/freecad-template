@@ -2,15 +2,21 @@
 Outputs are regenerated on every build; each file is written to a temp name first, so a failed build keeps the old one."""
 
 import os
+from pathlib import Path
+from typing import cast
 
 import FreeCAD as App
 import Mesh
 import MeshPart
 
 import config as C
+from helper import expect
+from helper.cad import Document, Shape, TriMesh, vector
+from helper.dims import ORIGIN, Box3, PrintRotation
+from helper.geom import bbox
 
 
-def save(doc, path):
+def save(doc: Document, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix('.building.FCStd')
     doc.saveAs(str(temp))
@@ -18,21 +24,29 @@ def save(doc, path):
     doc.FileName = str(path)
 
 
-def three_mf(shape, path, rotation=None):
-    """Rotate into print orientation ((axis, degrees) or None), drop onto the bed at the origin, export, verify.
-    Returns the size in mm."""
+def in_print_orientation(shape: Shape, rotation: PrintRotation) -> Shape:
+    """Rotate, then drop onto the bed at the origin. Uses real extents: spline control points can lie below a flat face."""
     printed = shape.copy()
-    if rotation:
-        printed.rotate(App.Vector(), *rotation)
-    # B-spline control-point bounds can extend below a flat face; use geometric extrema for bed placement.
-    box = printed.optimalBoundingBox(False, False)
-    printed.translate(App.Vector(-box.XMin, -box.YMin, -box.ZMin))
+    if rotation is not PrintRotation.NONE:
+        printed.rotate(vector(ORIGIN), App.Vector(*rotation.axis), rotation.degrees)
+    low = bbox(printed).min
+    printed.translate(App.Vector(-low.x, -low.y, -low.z))
+    return printed
+
+
+def three_mf(shape: Shape, path: Path, rotation: PrintRotation = PrintRotation.NONE, bed: Box3 | None = None) -> Box3:
+    """Export `shape` in print orientation as a watertight 3MF. Returns its extents; fails if it exceeds `bed`."""
+    printed = in_print_orientation(shape, rotation)
+    size = bbox(printed).size
+    if bed is not None:
+        room = bed.size
+        assert size.x <= room.x and size.y <= room.y and size.z <= room.z, (
+            f'{path.name}: {size.x:.1f} x {size.y:.1f} x {size.z:.1f} mm does not fit the {room.x:g} x {room.y:g} x {room.z:g} mm bed'
+        )
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix('.building.3mf')
     # MeshPart preserves shared fillet boundaries; the default exporter can leave cracks there.
-    mesh = MeshPart.meshFromShape(Shape=printed, LinearDeflection=C.MESH_TOLERANCE, Relative=False)
-    mesh.write(str(temp))
-    mesh = Mesh.Mesh(str(temp))
-    assert mesh.isSolid() and not mesh.hasNonManifolds(), path.name + ': 3MF not watertight'
+    MeshPart.meshFromShape(Shape=printed, LinearDeflection=C.MESH_TOLERANCE.value, Relative=False).write(str(temp))
+    expect.watertight(path.name, cast(TriMesh, Mesh.Mesh(str(temp))))
     os.replace(temp, path)
-    return [round(v, 1) for v in (mesh.BoundBox.XLength, mesh.BoundBox.YLength, mesh.BoundBox.ZLength)]
+    return bbox(printed)

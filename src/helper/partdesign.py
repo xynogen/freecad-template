@@ -6,7 +6,8 @@ import Part
 import Sketcher
 
 from helper.cad import Body, Document, DocumentObject, Edge, Feature, Shape, Sketch, V
-from helper.geom import assert_single_solid
+from helper.dims import Rgb, Span
+from helper.expect import single_solid
 
 Obj = TypeVar('Obj', bound=DocumentObject)
 
@@ -18,29 +19,33 @@ def body(doc: Document, name: str, label: str) -> Body:
 
 
 def sketch(owner: Body, name: str, z: float) -> Sketch:
+    """A sketch on the XY plane at height `z`."""
     obj = cast(Sketch, owner.Document.addObject('Sketcher::SketchObject', name))
     owner.addObject(obj)
     obj.Placement.Base.z = z
     return obj
 
 
-def rectangle(sk: Sketch, x: float, y: float, width: float, length: float) -> None:
-    points = [(x, y), (x + width, y), (x + width, y + length), (x, y + length)]
-    ids = [sk.addGeometry(Part.LineSegment(V(*points[i], 0), V(*points[(i + 1) % 4], 0)), False) for i in range(4)]
+def rectangle(sk: Sketch, x: Span, y: Span) -> None:
+    corners = [(x.lo, y.lo), (x.hi, y.lo), (x.hi, y.hi), (x.lo, y.hi)]
+    ids = [sk.addGeometry(Part.LineSegment(V(*corners[i], 0), V(*corners[(i + 1) % 4], 0)), False) for i in range(4)]
     constraints = []
     for i in range(4):
         constraints.append(Sketcher.Constraint('Coincident', ids[i], 2, ids[(i + 1) % 4], 1))
         constraints.append(Sketcher.Constraint('Horizontal' if i % 2 == 0 else 'Vertical', ids[i]))
     constraints += [
-        Sketcher.Constraint('DistanceX', ids[0], 1, x),
-        Sketcher.Constraint('DistanceY', ids[0], 1, y),
-        Sketcher.Constraint('Distance', ids[0], width),
-        Sketcher.Constraint('Distance', ids[1], length),
+        Sketcher.Constraint('DistanceX', ids[0], 1, x.lo),
+        Sketcher.Constraint('DistanceY', ids[0], 1, y.lo),
+        Sketcher.Constraint('Distance', ids[0], x.length),
+        Sketcher.Constraint('Distance', ids[1], y.length),
     ]
     sk.addConstraint(constraints)
 
 
-def circle(sk: Sketch, x: float, y: float, radius: float) -> None:
+def circle(sk: Sketch, center: tuple[float, float], radius: float) -> None:
+    if radius <= 0:
+        raise ValueError(f'circle needs radius > 0, got {radius:g}')
+    x, y = center
     index = sk.addGeometry(Part.Circle(V(x, y, 0), V(0, 0, 1), radius), False)
     sk.addConstraint(Sketcher.Constraint('Radius', index, radius))
     if x == 0 and y == 0:
@@ -76,10 +81,11 @@ def _tangent_loop(sk: Sketch, ids: Sequence[int]) -> list[object]:
     return [Sketcher.Constraint('Tangent', ids[i], 2, ids[(i + 1) % n], 1) for i in range(n)]
 
 
-def rounded_rect(sk: Sketch, x: float, y: float, width: float, length: float, radius: float) -> None:
+def rounded_rect(sk: Sketch, xs: Span, ys: Span, radius: float) -> None:
+    width, length = xs.length, ys.length
     if not 0 < 2 * radius < min(width, length):
-        raise ValueError(f'rounded_rect radius {radius:g} must be under half the shorter side')
-    x1, y1 = x + width, y + length
+        raise ValueError(f'rounded_rect radius {radius:g} must be under half the shorter side {min(width, length):g}')
+    x, y, x1, y1 = xs.lo, ys.lo, xs.hi, ys.hi
     line = lambda a, b: sk.addGeometry(Part.LineSegment(V(*a, 0), V(*b, 0)), False)
     bottom = line((x + radius, y), (x1 - radius, y))
     corner_br = _arc(sk, x1 - radius, y + radius, radius, -90, 0)
@@ -107,9 +113,10 @@ def rounded_rect(sk: Sketch, x: float, y: float, width: float, length: float, ra
     )
 
 
-def slot(sk: Sketch, x0: float, x1: float, y: float, radius: float) -> None:
-    if not x0 < x1 or radius <= 0:
-        raise ValueError('slot needs x0 < x1 and radius > 0')
+def slot(sk: Sketch, xs: Span, y: float, radius: float) -> None:
+    if radius <= 0:
+        raise ValueError(f'slot needs radius > 0, got {radius:g}')
+    x0, x1 = xs.lo, xs.hi
     bottom = sk.addGeometry(Part.LineSegment(V(x0, y - radius, 0), V(x1, y - radius, 0)), False)
     cap_right = _arc(sk, x1, y, radius, -90, 90)
     top = sk.addGeometry(Part.LineSegment(V(x1, y + radius, 0), V(x0, y + radius, 0)), False)
@@ -135,13 +142,21 @@ def _done(owner: Body, obj: Obj, previous: DocumentObject | None) -> Obj:
     owner.Document.recompute()
     if previous and previous != obj:
         previous.Visibility = False
-    assert_single_solid(obj.Name, obj.Shape)
+    single_solid(obj.Name, obj.Shape)
     return obj
 
 
 def feature(
-    owner: Body, profile: Sketch, kind: str, name: str, length: float, reverse: bool = False, **props: object
+    owner: Body,
+    profile: Sketch,
+    kind: Literal['Pad', 'Pocket'],
+    name: str,
+    length: float,
+    reverse: bool = False,
+    **props: object,
 ) -> Feature:
+    if length <= 0:
+        raise ValueError(f'{name}: {kind} needs length > 0, got {length:g}')
     previous = owner.Tip
     obj = owner.newObject('PartDesign::' + kind, name)
     obj.Profile = profile
@@ -177,14 +192,14 @@ def dressup(
     return obj
 
 
-def finish(owner: Body, color: tuple[float, float, float]) -> float:
+def finish(owner: Body, color: Rgb) -> float:
     tip = owner.Tip
     for obj in (owner, tip):
-        obj.ViewObject.ShapeColor = color
+        obj.ViewObject.ShapeColor = color.as_tuple()
         obj.Visibility = True
     for item in owner.Group:
         if item.TypeId == 'Sketcher::SketchObject':
             item.Visibility = False
             check_constrained(cast(Sketch, item))
-    assert_single_solid(owner.Name, tip.Shape)
+    single_solid(owner.Name, tip.Shape)
     return round(tip.Shape.Volume, 3)

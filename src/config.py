@@ -1,3 +1,5 @@
 """Project-wide constants. Tag every physical input as Measured or Assumed (helper.dims)."""
 
-MESH_TOLERANCE = 0.05
+from helper.dims import Assumed
+
+MESH_TOLERANCE = Assumed(0.05, 'chord tolerance starting point; confirm in the slicer')

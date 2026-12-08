@@ -1,29 +1,57 @@
 """One named helper per geometry requirement; each asserts once and stops at the first failure."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 
-from helper.cad import Shape, V
-from helper.geom import TOL
+from helper.cad import Shape, TriMesh, vector
+from helper.dims import Box3, Vec3
+from helper.geom import TOL, bbox
+
+
+def _at(point: Vec3) -> str:
+    return f'({point.x:g}, {point.y:g}, {point.z:g})'
 
 
 def single_solid(name: str, shape: Shape) -> None:
-    assert not shape.isNull() and shape.isValid() and len(shape.Solids) == 1, f'{name}: not one valid solid'
+    assert not shape.isNull(), f'{name}: shape is empty'
+    assert shape.isValid(), f'{name}: shape is invalid'
+    assert len(shape.Solids) == 1, f'{name}: expected one solid, found {len(shape.Solids)}'
 
 
-def solid(name: str, shape: Shape, x: float, y: float, z: float) -> None:
-    assert shape.isInside(V(x, y, z), TOL, True), f'{name}: expected material at ({x:g}, {y:g}, {z:g})'
+def solid(name: str, shape: Shape, at: Vec3) -> None:
+    assert shape.isInside(vector(at), TOL, True), f'{name}: expected material at {_at(at)}'
 
 
-def void(name: str, shape: Shape, x: float, y: float, z: float) -> None:
-    assert not shape.isInside(V(x, y, z), TOL, True), f'{name}: expected empty space at ({x:g}, {y:g}, {z:g})'
+def void(name: str, shape: Shape, at: Vec3) -> None:
+    assert not shape.isInside(vector(at), TOL, True), f'{name}: expected empty space at {_at(at)}'
 
 
-def clear(name: str, a: Shape, others: Sequence[Shape], max_overlap_mm3: float = TOL) -> None:
-    for other in others:
-        assert a.common(other).Volume < max_overlap_mm3, f'{name}: overlaps another part'
+def extent(name: str, shape: Shape, expected: Box3, tol: float = 0.01) -> None:
+    actual = bbox(shape)
+    for axis in 'xyz':
+        got, want = getattr(actual, axis), getattr(expected, axis)
+        assert abs(got.lo - want.lo) <= tol and abs(got.hi - want.hi) <= tol, (
+            f'{name}: {axis} spans {got.lo:g}..{got.hi:g}, expected {want.lo:g}..{want.hi:g}'
+        )
+
+
+def clear(name: str, shape: Shape, others: Mapping[str, Shape], max_overlap_mm3: float = TOL) -> None:
+    for other_name, other in others.items():
+        overlap = shape.common(other).Volume
+        assert overlap < max_overlap_mm3, f'{name} overlaps {other_name} by {overlap:.3g} mm3'
 
 
 def disjoint(shapes: Mapping[str, Shape], max_overlap_mm3: float = TOL) -> None:
     names = list(shapes)
     for i, a in enumerate(names):
-        clear(a, shapes[a], [shapes[b] for b in names[i + 1 :]], max_overlap_mm3)
+        clear(a, shapes[a], {b: shapes[b] for b in names[i + 1 :]}, max_overlap_mm3)
+
+
+def gap(name: str, a: Shape, b: Shape, at_least: float) -> None:
+    actual = a.distToShape(b)[0]
+    assert actual >= at_least, f'{name}: gap is {actual:.3g} mm, needs at least {at_least:g} mm'
+
+
+def watertight(name: str, mesh: TriMesh) -> None:
+    assert mesh.isSolid(), f'{name}: mesh is not a closed solid'
+    assert not mesh.hasNonManifolds(), f'{name}: mesh has non-manifold edges'
+    assert not mesh.hasSelfIntersections(), f'{name}: mesh intersects itself'

@@ -7,7 +7,21 @@ from pathlib import Path
 from typing import assert_never
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
-from helper.dims import Assumed, Box3, Direction, Joint, Measured, PrintRotation, Quantity, Span, Vec3
+from dataclasses import dataclass
+
+from helper.dims import (
+    Assumed,
+    Box3,
+    Direction,
+    Joint,
+    Measured,
+    PrintRotation,
+    Quantity,
+    Span,
+    Vec3,
+    align,
+    assumptions,
+)
 
 
 def rejects(make: Callable[[], object]) -> bool:
@@ -63,4 +77,20 @@ if __name__ == '__main__':
 
     quantities: list[Quantity] = [Measured(1.0, 0.05), Assumed(2.0, 'not measured')]
     assert [describe(q) for q in quantities] == ['measured', 'assumed']
-    print('PASS: dims value types (Vec3, Box3, PrintRotation, Joint, Measured, Assumed)')
+    assert a - b == Vec3(-9, -18, -27), 'Vec3 subtraction is per axis'
+    assert -a == Vec3(-1, -2, -3), 'Vec3 negation flips every axis'
+    assert a * 2 == Vec3(2, 4, 6), 'Vec3 scales by a number'
+    assert Direction.X_NEG * 5 == Vec3(-5, 0, 0), 'Direction scales into a Vec3 along its axis'
+
+    assert align(Direction.Z_POS, Direction.Z_NEG).degrees == 0, 'axes already facing each other need no turn'
+    assert align(Direction.Z_POS, Direction.Z_POS).degrees == 180, 'parallel axes need a half turn'
+    assert align(Direction.Z_POS, Direction.X_POS).degrees == 90, 'perpendicular axes need a quarter turn'
+
+    @dataclass(frozen=True)
+    class Spec:
+        known: Quantity
+        guessed: Quantity
+
+    spec = Spec(Measured(1.0, 0.1), Assumed(2.0, 'not measured'))
+    assert assumptions(spec) == ('guessed: not measured',), 'assumptions lists only Assumed fields, with reasons'
+    print('PASS: dims value types (Vec3, Box3, PrintRotation, Joint, Measured, Assumed, align, assumptions)')

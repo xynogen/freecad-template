@@ -1,7 +1,11 @@
 """Lengths are mm. No FreeCAD import, so these types are tested with plain uv."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from enum import Enum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from _typeshed import DataclassInstance
 
 
 @dataclass(frozen=True)
@@ -26,6 +30,9 @@ class Direction(Enum):
     Z_POS = (0, 0, 1)
     Z_NEG = (0, 0, -1)
 
+    def __mul__(self, length: float) -> 'Vec3':
+        return Vec3(*self.value) * length
+
 
 @dataclass(frozen=True)
 class Vec3:
@@ -36,8 +43,20 @@ class Vec3:
     def __add__(self, other: 'Vec3') -> 'Vec3':
         return Vec3(self.x + other.x, self.y + other.y, self.z + other.z)
 
+    def __sub__(self, other: 'Vec3') -> 'Vec3':
+        return Vec3(self.x - other.x, self.y - other.y, self.z - other.z)
+
+    def __neg__(self) -> 'Vec3':
+        return Vec3(-self.x, -self.y, -self.z)
+
+    def __mul__(self, factor: float) -> 'Vec3':
+        return Vec3(self.x * factor, self.y * factor, self.z * factor)
+
     def as_tuple(self) -> tuple[float, float, float]:
         return (self.x, self.y, self.z)
+
+
+ORIGIN = Vec3(0, 0, 0)
 
 
 @dataclass(frozen=True)
@@ -132,3 +151,35 @@ class Transparency:
 
 
 OPAQUE = Transparency(0)
+
+
+@dataclass(frozen=True)
+class Turn:
+    axis: Direction
+    degrees: float
+
+
+def _dot(a: tuple[int, int, int], b: tuple[int, int, int]) -> int:
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross(a: tuple[int, int, int], b: tuple[int, int, int]) -> tuple[int, int, int]:
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def align(mine: Direction, target: Direction) -> Turn:
+    """Turn that makes joint axis `mine` face `target`: afterwards mine == -target. A zero-degree turn means done."""
+    have = mine.value
+    want = (-target.value[0], -target.value[1], -target.value[2])
+    if have == want:
+        return Turn(Direction.Z_POS, 0)
+    if _dot(have, want) == -1:
+        perpendicular = next(d for d in (Direction.X_POS, Direction.Y_POS, Direction.Z_POS) if _dot(d.value, have) == 0)
+        return Turn(perpendicular, 180)
+    return Turn(Direction(_cross(have, want)), 90)
+
+
+def assumptions(spec: 'DataclassInstance') -> tuple[str, ...]:
+    """Every field of a spec that is `Assumed`, as 'field: reason', so reports list them from the data."""
+    found = ((f.name, getattr(spec, f.name)) for f in fields(spec))
+    return tuple(f'{name}: {value.reason}' for name, value in found if isinstance(value, Assumed))

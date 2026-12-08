@@ -1,10 +1,10 @@
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Sequence
 from typing import TypeVar
 
 import Part
 
-from helper.cad import Edge, Face, Shape, V, Vector
-from helper.dims import Span
+from helper.cad import Edge, Face, Shape, Wire, vector
+from helper.dims import ORIGIN, Box3, Direction, Span, Vec3
 
 TOL = 1e-6
 
@@ -21,100 +21,108 @@ def select(items: Iterable[Item], what: str, count: int | None = None) -> list[I
     return found
 
 
-def box(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> Shape:
-    x, y, z = Span(x0, x1), Span(y0, y1), Span(z0, z1)
-    return Part.makeBox(x.length, y.length, z.length, V(x.lo, y.lo, z.lo))
+def box(region: Box3) -> Shape:
+    return Part.makeBox(*region.size.as_tuple(), vector(region.min))
 
 
-def rect(x0: float, x1: float, y0: float, y1: float) -> Face:
-    return Part.Face(Part.makePolygon([V(x0, y0, 0), V(x1, y0, 0), V(x1, y1, 0), V(x0, y1, 0), V(x0, y0, 0)]))
+def bbox(shape: Shape) -> Box3:
+    """Real extents: spline control points do not count (BoundBox would include them)."""
+    b = shape.optimalBoundingBox(False, False)
+    return Box3(Span(b.XMin, b.XMax), Span(b.YMin, b.YMax), Span(b.ZMin, b.ZMax))
 
 
-def disc(x: float, y: float, r: float) -> Face:
-    return Part.Face(Part.Wire(Part.makeCircle(r, V(x, y, 0))))
+def rect(x: Span, y: Span, z: float = 0) -> Face:
+    corners = [Vec3(x.lo, y.lo, z), Vec3(x.hi, y.lo, z), Vec3(x.hi, y.hi, z), Vec3(x.lo, y.hi, z)]
+    return Part.Face(Part.makePolygon([vector(c) for c in (*corners, corners[0])]))
 
 
-def x_hole(radius: float, x: float, y: float, z: float, length: float) -> Shape:
-    return Part.makeCylinder(radius, length, V(x, y, z), V(1, 0, 0))
+def disc(center: Vec3, radius: float) -> Face:
+    if radius <= 0:
+        raise ValueError(f'disc needs radius > 0, got {radius:g}')
+    return Part.Face(Part.Wire(Part.makeCircle(radius, vector(center))))
 
 
-def rounded_box(lx: float, ly: float, lz: float, base: Vector, r: float) -> Shape:
-    box = Part.makeBox(lx, ly, lz, base)
-    return box.makeFillet(r, [e for e in box.Edges if e.BoundBox.ZLength > lz - TOL])
+def hole(radius: float, depth: float, at: Vec3, direction: Direction) -> Shape:
+    if radius <= 0 or depth <= 0:
+        raise ValueError(f'hole needs radius and depth > 0, got {radius:g}, {depth:g}')
+    return Part.makeCylinder(radius, depth, vector(at), vector(direction))
 
 
-def rounded_box_x(lx: float, ly: float, lz: float, base: Vector, r: float) -> Shape:
-    assert lx > 0 and 0 < r < min(ly, lz) / 2
-    box = Part.makeBox(lx, ly, lz, base)
-    return box.makeFillet(r, [e for e in box.Edges if e.BoundBox.XLength > lx - TOL])
+def rounded_box(region: Box3, radius: float, axis: Direction = Direction.Z_POS) -> Shape:
+    """Box with the four edges parallel to `axis` rounded."""
+    size = region.size
+    lengths = {'X': size.x, 'Y': size.y, 'Z': size.z}
+    along = axis.name[0]
+    across = min(length for name, length in lengths.items() if name != along)
+    if not 0 < radius < across / 2:
+        raise ValueError(f'rounded_box radius {radius:g} must be under half the shorter cross side {across:g}')
+    solid = box(region)
+    parallel = [e for e in solid.Edges if getattr(e.BoundBox, along + 'Length') > lengths[along] - TOL]
+    return solid.makeFillet(radius, parallel)
 
 
-def solid_at(shape: Shape, x: float, y: float, z: float) -> bool:
-    return shape.isInside(V(x, y, z), TOL, True)
-
-
-def plane_faces(shape: Shape, normal: Vector, z: float | None = None) -> list[Face]:
+def plane_faces(shape: Shape, normal: Direction, z: float | None = None) -> list[Face]:
+    facing = vector(normal)
     return [
         f
         for f in shape.Faces
         if f.Surface.TypeId == 'Part::GeomPlane'
-        and f.normalAt(0, 0).getAngle(normal) < TOL
+        and f.normalAt(0, 0).getAngle(facing) < TOL
         and (z is None or abs(f.BoundBox.ZMin - z) < TOL)
     ]
 
 
-def vertical_at(shape: Shape, points: Sequence[tuple[float, float]]) -> list[Edge]:
-    return [
-        e
-        for e in shape.Edges
-        if e.BoundBox.ZLength > TOL
-        and e.BoundBox.XLength < TOL
-        and e.BoundBox.YLength < TOL
-        and any(abs(e.BoundBox.XMin - x) < TOL and abs(e.BoundBox.YMin - y) < TOL for x, y in points)
-    ]
-
-
-def outer_edges(shape: Shape, normal: Vector, z: float) -> list[Edge]:
+def outer_edges(shape: Shape, normal: Direction, z: float) -> list[Edge]:
     (face,) = select(plane_faces(shape, normal, z), f'face at z={z:g}', 1)
     return face.OuterWire.Edges
 
 
-def chamfer_horizontal_perimeters(shape: Shape, z: float, size: float) -> Shape:
-    edges = select(
-        (
-            edge
-            for face in shape.Faces
-            if face.BoundBox.ZLength < TOL and abs(face.BoundBox.ZMin - z) < TOL
-            for edge in face.OuterWire.Edges
-        ),
-        f'horizontal perimeter at z={z:g}',
-    )
-    return shape.makeChamfer(size, edges)
+def extrude(face: Face, direction: Direction, length: float) -> Shape:
+    if length <= 0:
+        raise ValueError(f'extrude needs length > 0, got {length:g}')
+    return face.extrude(vector(direction * length))
 
 
-def assert_single_solid(name: str, shape: Shape) -> None:
-    assert not shape.isNull() and shape.isValid() and len(shape.Solids) == 1, name + ': invalid solid'
+def revolve(face: Face, axis: Direction, degrees: float = 360, about: Vec3 = ORIGIN) -> Shape:
+    if not 0 < degrees <= 360:
+        raise ValueError(f'revolve needs 0 < degrees <= 360, got {degrees:g}')
+    return face.revolve(vector(about), vector(axis), degrees)
 
 
-def clearance(box: Shape, obstacles: Sequence[Shape]) -> dict[str, float | None]:
-    out: dict[str, float | None] = {}
-    # No bottom side: the box sits on something.
-    for side, n in (
-        ('-x', V(-1, 0, 0)),
-        ('+x', V(1, 0, 0)),
-        ('-y', V(0, -1, 0)),
-        ('+y', V(0, 1, 0)),
-        ('+z', V(0, 0, 1)),
-    ):
-        face = next(f for f in box.Faces if f.normalAt(0, 0).getAngle(n) < TOL)
-        prism = face.extrude(n * 1000)
-        hits = [h for h in (o.common(prism) for o in obstacles) if h.Volume > TOL]
-        out[side] = round(min(face.distToShape(h)[0] for h in hits), 2) if hits else None
-    return out
+def loft(sections: Sequence[Wire], ruled: bool = False) -> Shape:
+    if len(sections) < 2:
+        raise ValueError(f'loft needs at least 2 sections, got {len(sections)}')
+    return Part.makeLoft(list(sections), True, ruled)
 
 
-def assert_disjoint(shapes: Mapping[str, Shape], max_overlap_mm3: float) -> None:
-    names = list(shapes)
-    for i, a in enumerate(names):
-        for b in names[i + 1 :]:
-            assert shapes[a].common(shapes[b]).Volume < max_overlap_mm3, a + ' collides with ' + b
+def sweep(profile: Wire, path: Wire, frenet: bool = False) -> Shape:
+    return path.makePipeShell([profile], True, frenet)
+
+
+def shell(solid: Shape, wall: float, open_faces: Sequence[Face], tol: float = 1e-3) -> Shape:
+    """Hollow the solid inward, leaving `open_faces` open. A wall too thick for the solid fails here, with the numbers."""
+    if wall <= 0:
+        raise ValueError(f'shell needs wall > 0, got {wall:g}')
+    if not open_faces:
+        raise ValueError('shell needs at least one open face, or the cavity is sealed inside')
+    hollow = solid.makeThickness(open_faces, -wall, tol)
+    if hollow.isNull() or hollow.Volume >= solid.Volume:
+        raise ValueError(f'shell wall {wall:g} mm does not fit this solid (volume {solid.Volume:.4g} mm3)')
+    return hollow
+
+
+def offset(solid: Shape, distance: float, tol: float = 1e-3) -> Shape:
+    return solid.makeOffsetShape(distance, tol)
+
+
+def distance(a: Shape, b: Shape) -> float:
+    """Shortest gap between two shapes; 0 when they touch or overlap."""
+    return a.distToShape(b)[0]
+
+
+def diagnose(name: str, shape: Shape) -> None:
+    """Run FreeCAD's full shape check; it raises with the failing sub-shapes named."""
+    try:
+        shape.check(True)
+    except Exception as error:
+        raise ValueError(f'{name}: shape check failed: {error}') from error
