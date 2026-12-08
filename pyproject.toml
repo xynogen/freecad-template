@@ -1,0 +1,28 @@
+# Lint/type-check config only; the build runs inside FreeCAD (see requirements.txt).
+# Run: `mise run lint`.
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-include = ["*.FCMacro"]
+src = ["src"]
+
+[tool.ruff.lint]
+ignore = ["UP031"]  # %-formatting is valid; not worth churning working geometry code.
+
+[tool.ruff.lint.isort]
+split-on-trailing-comma = false
+
+[tool.ruff.format]
+quote-style = "preserve"
+
+[tool.ty.environment]
+python-version = "3.11"
+extra-paths = ["src"]
+
+[tool.ty.analysis]
+# Provided by FreeCAD's bundled Python / system GTK at run time, not installable here.
+allowed-unresolved-imports = [
+    "FreeCAD", "FreeCADGui", "Part", "Mesh", "MeshPart", "Sketcher", "Import", "numpy", "PySide", "PySide.**",
+    "cairo", "gi", "gi.**",
+]

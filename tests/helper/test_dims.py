@@ -1,0 +1,66 @@
+"""Run with uv run --no-project tests/helper/test_dims.py."""
+
+import sys
+from collections.abc import Callable
+from dataclasses import FrozenInstanceError
+from pathlib import Path
+from typing import assert_never
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
+from helper.dims import Assumed, Box3, Direction, Joint, Measured, PrintRotation, Quantity, Span, Vec3
+
+
+def rejects(make: Callable[[], object]) -> bool:
+    try:
+        make()
+    except ValueError:
+        return True
+    return False
+
+
+def describe(q: Quantity) -> str:
+    match q:
+        case Measured():
+            return 'measured'
+        case Assumed():
+            return 'assumed'
+        case _:
+            assert_never(q)
+
+
+if __name__ == '__main__':
+    a, b = Vec3(1, 2, 3), Vec3(10, 20, 30)
+    assert a + b == Vec3(11, 22, 33), 'Vec3 addition is per axis'
+    assert a.as_tuple() == (1, 2, 3), 'Vec3.as_tuple keeps x, y, z order'
+    try:
+        a.x = 5  # ty: ignore[invalid-assignment]
+        raise AssertionError('Vec3 must be frozen')
+    except FrozenInstanceError:
+        pass
+
+    box = Box3(Span(1, 3), Span(-2, 4), Span(0, 10))
+    assert box.min == Vec3(1, -2, 0), 'Box3.min takes each Span.lo'
+    assert box.max == Vec3(3, 4, 10), 'Box3.max takes each Span.hi'
+    assert box.size == Vec3(2, 6, 10), 'Box3.size takes each Span.length'
+
+    assert {r.name for r in PrintRotation} == {'NONE', 'X_180', 'Y_90', 'Y_NEG_90'}
+    assert PrintRotation.X_180.axis == (1, 0, 0), 'X_180 turns about X'
+    assert PrintRotation.X_180.degrees == 180, 'X_180 turns half a turn'
+    assert PrintRotation.Y_NEG_90.axis == (0, 1, 0), 'Y_NEG_90 turns about Y'
+    assert PrintRotation.Y_NEG_90.degrees == -90, 'Y_NEG_90 turns back a quarter turn'
+    assert PrintRotation.NONE.degrees == 0, 'NONE does not turn'
+
+    joint = Joint('shaft', a, Direction.Z_POS)
+    assert joint.origin == a, 'Joint keeps its origin'
+    assert joint.axis is Direction.Z_POS, 'Joint keeps its axis'
+    assert rejects(lambda: Joint('', a, Direction.X_POS)), 'Joint must reject an empty name'
+
+    assert Measured(5.0).tol == 0.0, 'Measured tol defaults to exact'
+    assert Measured(5.0, 0.1).tol == 0.1, 'Measured keeps its tol'
+    assert rejects(lambda: Measured(5.0, -0.1)), 'Measured must reject negative tol'
+    assert Assumed(2.0, 'guess').reason == 'guess'
+    assert rejects(lambda: Assumed(2.0, '')), 'Assumed must reject an empty reason'
+
+    quantities: list[Quantity] = [Measured(1.0, 0.05), Assumed(2.0, 'not measured')]
+    assert [describe(q) for q in quantities] == ['measured', 'assumed']
+    print('PASS: dims value types (Vec3, Box3, PrintRotation, Joint, Measured, Assumed)')

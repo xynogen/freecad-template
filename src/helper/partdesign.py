@@ -1,0 +1,190 @@
+import math
+from collections.abc import Callable, Sequence
+from typing import Literal, TypeVar, cast
+
+import Part
+import Sketcher
+
+from helper.cad import Body, Document, DocumentObject, Edge, Feature, Shape, Sketch, V
+from helper.geom import assert_single_solid
+
+Obj = TypeVar('Obj', bound=DocumentObject)
+
+
+def body(doc: Document, name: str, label: str) -> Body:
+    obj = cast(Body, doc.addObject('PartDesign::Body', name))
+    obj.Label = label
+    return obj
+
+
+def sketch(owner: Body, name: str, z: float) -> Sketch:
+    obj = cast(Sketch, owner.Document.addObject('Sketcher::SketchObject', name))
+    owner.addObject(obj)
+    obj.Placement.Base.z = z
+    return obj
+
+
+def rectangle(sk: Sketch, x: float, y: float, width: float, length: float) -> None:
+    points = [(x, y), (x + width, y), (x + width, y + length), (x, y + length)]
+    ids = [sk.addGeometry(Part.LineSegment(V(*points[i], 0), V(*points[(i + 1) % 4], 0)), False) for i in range(4)]
+    constraints = []
+    for i in range(4):
+        constraints.append(Sketcher.Constraint('Coincident', ids[i], 2, ids[(i + 1) % 4], 1))
+        constraints.append(Sketcher.Constraint('Horizontal' if i % 2 == 0 else 'Vertical', ids[i]))
+    constraints += [
+        Sketcher.Constraint('DistanceX', ids[0], 1, x),
+        Sketcher.Constraint('DistanceY', ids[0], 1, y),
+        Sketcher.Constraint('Distance', ids[0], width),
+        Sketcher.Constraint('Distance', ids[1], length),
+    ]
+    sk.addConstraint(constraints)
+
+
+def circle(sk: Sketch, x: float, y: float, radius: float) -> None:
+    index = sk.addGeometry(Part.Circle(V(x, y, 0), V(0, 0, 1), radius), False)
+    sk.addConstraint(Sketcher.Constraint('Radius', index, radius))
+    if x == 0 and y == 0:
+        sk.addConstraint(Sketcher.Constraint('Coincident', index, 3, -1, 1))
+    else:
+        sk.addConstraint(Sketcher.Constraint('DistanceX', index, 3, float(x)))
+        sk.addConstraint(Sketcher.Constraint('DistanceY', index, 3, float(y)))
+
+
+def block(sk: Sketch, geometries: Sequence[object]) -> None:
+    for geometry in geometries:
+        sk.addConstraint(Sketcher.Constraint('Block', sk.addGeometry(geometry, False)))
+
+
+def polygon(sk: Sketch, points: Sequence[tuple[float, float]]) -> None:
+    if len(points) < 3:
+        raise ValueError(f'polygon needs at least 3 points, got {len(points)}')
+    n = len(points)
+    ids = [sk.addGeometry(Part.LineSegment(V(*points[i], 0), V(*points[(i + 1) % n], 0)), False) for i in range(n)]
+    constraints = [Sketcher.Constraint('Coincident', ids[i], 2, ids[(i + 1) % n], 1) for i in range(n)]
+    for i, (x, y) in enumerate(points):
+        constraints += [Sketcher.Constraint('DistanceX', ids[i], 1, x), Sketcher.Constraint('DistanceY', ids[i], 1, y)]
+    sk.addConstraint(constraints)
+
+
+def _arc(sk: Sketch, cx: float, cy: float, radius: float, start_deg: float, end_deg: float) -> int:
+    circle_ = Part.Circle(V(cx, cy, 0), V(0, 0, 1), radius)
+    return sk.addGeometry(Part.ArcOfCircle(circle_, math.radians(start_deg), math.radians(end_deg)), False)
+
+
+def _tangent_loop(sk: Sketch, ids: Sequence[int]) -> list[object]:
+    n = len(ids)
+    return [Sketcher.Constraint('Tangent', ids[i], 2, ids[(i + 1) % n], 1) for i in range(n)]
+
+
+def rounded_rect(sk: Sketch, x: float, y: float, width: float, length: float, radius: float) -> None:
+    if not 0 < 2 * radius < min(width, length):
+        raise ValueError(f'rounded_rect radius {radius:g} must be under half the shorter side')
+    x1, y1 = x + width, y + length
+    line = lambda a, b: sk.addGeometry(Part.LineSegment(V(*a, 0), V(*b, 0)), False)
+    bottom = line((x + radius, y), (x1 - radius, y))
+    corner_br = _arc(sk, x1 - radius, y + radius, radius, -90, 0)
+    right = line((x1, y + radius), (x1, y1 - radius))
+    corner_tr = _arc(sk, x1 - radius, y1 - radius, radius, 0, 90)
+    top = line((x1 - radius, y1), (x + radius, y1))
+    corner_tl = _arc(sk, x + radius, y1 - radius, radius, 90, 180)
+    left = line((x, y1 - radius), (x, y + radius))
+    corner_bl = _arc(sk, x + radius, y + radius, radius, 180, 270)
+    ring = [bottom, corner_br, right, corner_tr, top, corner_tl, left, corner_bl]
+    sk.addConstraint(_tangent_loop(sk, ring))
+    sk.addConstraint(
+        [
+            Sketcher.Constraint('Horizontal', bottom),
+            Sketcher.Constraint('Horizontal', top),
+            Sketcher.Constraint('Vertical', right),
+            Sketcher.Constraint('Vertical', left),
+            Sketcher.Constraint('Radius', corner_br, radius),
+            *(Sketcher.Constraint('Equal', corner_br, c) for c in (corner_tr, corner_tl, corner_bl)),
+            Sketcher.Constraint('DistanceX', bottom, 1, x + radius),
+            Sketcher.Constraint('DistanceY', bottom, 1, y),
+            Sketcher.Constraint('Distance', bottom, width - 2 * radius),
+            Sketcher.Constraint('Distance', right, length - 2 * radius),
+        ]
+    )
+
+
+def slot(sk: Sketch, x0: float, x1: float, y: float, radius: float) -> None:
+    if not x0 < x1 or radius <= 0:
+        raise ValueError('slot needs x0 < x1 and radius > 0')
+    bottom = sk.addGeometry(Part.LineSegment(V(x0, y - radius, 0), V(x1, y - radius, 0)), False)
+    cap_right = _arc(sk, x1, y, radius, -90, 90)
+    top = sk.addGeometry(Part.LineSegment(V(x1, y + radius, 0), V(x0, y + radius, 0)), False)
+    cap_left = _arc(sk, x0, y, radius, 90, 270)
+    sk.addConstraint(_tangent_loop(sk, [bottom, cap_right, top, cap_left]))
+    sk.addConstraint(
+        [
+            Sketcher.Constraint('Horizontal', bottom),
+            Sketcher.Constraint('Horizontal', top),
+            Sketcher.Constraint('Radius', cap_right, radius),
+            Sketcher.Constraint('DistanceX', bottom, 1, x0),
+            Sketcher.Constraint('DistanceY', bottom, 1, y - radius),
+            Sketcher.Constraint('Distance', bottom, x1 - x0),
+        ]
+    )
+
+
+def check_constrained(sk: Sketch) -> None:
+    assert sk.FullyConstrained, sk.Name + ': sketch not fully constrained'
+
+
+def _done(owner: Body, obj: Obj, previous: DocumentObject | None) -> Obj:
+    owner.Document.recompute()
+    if previous and previous != obj:
+        previous.Visibility = False
+    assert_single_solid(obj.Name, obj.Shape)
+    return obj
+
+
+def feature(
+    owner: Body, profile: Sketch, kind: str, name: str, length: float, reverse: bool = False, **props: object
+) -> Feature:
+    previous = owner.Tip
+    obj = owner.newObject('PartDesign::' + kind, name)
+    obj.Profile = profile
+    obj.Length = length
+    obj.Reversed = reverse
+    for key, value in props.items():
+        setattr(obj, key, value)
+    profile.Visibility = False
+    return _done(owner, obj, previous)
+
+
+def primitive(owner: Body, kind: str, name: str, **props: object) -> Feature:
+    previous = owner.Tip
+    obj = owner.newObject('PartDesign::' + kind, name)
+    for key, value in props.items():
+        setattr(obj, key, value)
+    return _done(owner, obj, previous)
+
+
+def dressup(
+    owner: Body, kind: Literal['Fillet', 'Chamfer'], name: str, size: float, pick: Callable[[Shape], Sequence[Edge]]
+) -> Feature:
+    previous = owner.Tip
+    shape = previous.Shape
+    picked = pick(shape)
+    names = ['Edge%d' % (i + 1) for i, e in enumerate(shape.Edges) if any(e.isSame(p) for p in picked)]
+    assert names, name + ': no edges found'
+    obj = owner.newObject('PartDesign::' + kind, name)
+    obj.Base = (previous, names)
+    setattr(obj, 'Radius' if kind == 'Fillet' else 'Size', size)
+    _done(owner, obj, previous)
+    assert abs(obj.Shape.Volume - shape.Volume) > 1e-3, name + ': changed nothing'
+    return obj
+
+
+def finish(owner: Body, color: tuple[float, float, float]) -> float:
+    tip = owner.Tip
+    for obj in (owner, tip):
+        obj.ViewObject.ShapeColor = color
+        obj.Visibility = True
+    for item in owner.Group:
+        if item.TypeId == 'Sketcher::SketchObject':
+            item.Visibility = False
+            check_constrained(cast(Sketch, item))
+    assert_single_solid(owner.Name, tip.Shape)
+    return round(tip.Shape.Volume, 3)

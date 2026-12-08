@@ -1,0 +1,29 @@
+# `mise run build` (or `mise tasks`). FreeCAD 1.1 is the only real dependency; override with FREECAD=/path/to/AppImage.
+
+[env]
+FREECAD = "{{ env.FREECAD | default(value='flatpak run --command=FreeCAD org.freecad.FreeCAD') }}"
+
+[tasks.build]
+description = "Build headless: out/cad, out/3mf"
+run = 'xvfb-run -a -s "-screen 0 1654x931x24" $FREECAD "$PWD/scripts/build_headless.py"'
+
+[tasks.gui]
+description = "Build inside a FreeCAD window (keeps the assembly open)"
+run = '$FREECAD "$PWD/scripts/build_headless.py" --pass --keep-open'
+
+[tasks.preview]
+description = "Model + checks in a FreeCAD window, no outputs (fast)"
+env = { BUILD_PREVIEW = "1" }
+run = '$FREECAD "$PWD/scripts/build_headless.py" --pass --keep-open'
+
+[tasks.test]
+description = "Pure-Python tests (no FreeCAD)"
+run = "uv run --no-project tests/helper/test_dims.py"
+
+[tasks.test-cad]
+description = "Geometry self-checks inside FreeCAD (patterns, sketch helpers)"
+run = 'xvfb-run -a -s "-screen 0 1654x931x24" $FREECAD "$PWD/tests/test_cad.py"'
+
+[tasks.lint]
+description = "ruff + ty (FreeCAD modules allowed unresolved)"
+run = "uvx ruff check . && uvx ty check"
