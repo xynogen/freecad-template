@@ -27,7 +27,7 @@
 
 - Use Astral `uv` for standalone Python scripts and dependency management, `ruff` for linting and formatting, and `ty` for type checking. Use `mise run lint` for the existing project checks.
 - Run FreeCAD macros and scripts that import FreeCAD inside FreeCAD’s bundled Python, not with `uv run`. Keep system Python for scripts that depend on system GTK/Cairo bindings.
-- Before you write a helper, check what FreeCAD already has: probe `dir(module)` in the installed FreeCAD's own Python (`Part.Shape`, `PartDesign`, `Draft`, `Assembly`, `Measure`, `Mesh`), and read `freecad-stubs` offline as a reference. Call the FreeCAD function if it exists; wrap only what is missing. Run it once on a small shape before you rely on it.
+- Before you write a helper, check what FreeCAD already has: probe `dir(module)` in the installed FreeCAD's own Python (`Part.Shape`, `PartDesign`, `Draft`, `Assembly`, `Measure`, `Mesh`), and read `freecad-stubs` offline as a reference. Call the FreeCAD function directly unless a helper adds something: a project type (`Box3`, `Vec3`, `Direction`), input validation, or an error that names the numbers. Run it once on a small shape before you rely on it.
 - Type FreeCAD calls through the Protocols in `src/helper/cad.py`. Declare there only the FreeCAD API this project uses, and annotate shapes, vectors and placements with those Protocols. Do not depend on `freecad-stubs`: it is unmaintained and diverges from runtime behaviour. Switch to official FreeCAD stubs once FreeCAD ships them, and delete the matching Protocols in the same change.
 
 # Comments
