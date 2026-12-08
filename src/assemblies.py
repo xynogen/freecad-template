@@ -26,4 +26,7 @@ def build(outputs: bool = True) -> dict[str, object]:
         output.save(doc, OUT / 'cad' / 'assembly.FCStd')
         rot = ExamplePlate.rotation
         output.three_mf(shapes[ExamplePlate.id], OUT / '3mf' / 'example_plate.3mf', rot)
-    return {'parts': [p.value for p in shapes]}
+    return {
+        'parts': [p.value for p in shapes],
+        'mass_g': {ExamplePlate.id.value: round(ExamplePlate.material.mass(shapes[ExamplePlate.id].Volume), 2)},
+    }

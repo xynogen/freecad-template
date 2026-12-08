@@ -3,10 +3,11 @@
 from dataclasses import dataclass
 from typing import ClassVar
 
+import config as C
 from component import Part, PartId
 from helper import expect
 from helper.cad import Shape
-from helper.dims import Assumed, Box3, Direction, PrintRotation, Quantity, Rgb, Span, Vec3
+from helper.dims import Assumed, Box3, Direction, Material, PrintRotation, Quantity, Rgb, Span, Vec3
 from helper.finish import Cut, Feature, finish
 from helper.geom import box, hole
 
@@ -38,6 +39,7 @@ class ExamplePlate(Part[None]):
     id: ClassVar[PartId] = PartId.EXAMPLE_PLATE
     color: ClassVar[Rgb] = Rgb(0.8, 0.8, 0.8)
     rotation: ClassVar[PrintRotation] = PrintRotation.NONE
+    material: ClassVar[Material] = C.PLA
 
     @staticmethod
     def base() -> Shape:

@@ -5,7 +5,7 @@ from enum import Enum
 from typing import ClassVar, Generic, TypeVar
 
 from helper.cad import Shape
-from helper.dims import PrintRotation, Rgb
+from helper.dims import Material, PrintRotation, Rgb
 
 In = TypeVar('In')
 
@@ -18,6 +18,7 @@ class Part(ABC, Generic[In]):
     id: ClassVar[PartId]
     color: ClassVar[Rgb]
     rotation: ClassVar[PrintRotation]
+    material: ClassVar[Material]
 
     @staticmethod
     @abstractmethod

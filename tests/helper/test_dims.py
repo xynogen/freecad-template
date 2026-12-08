@@ -14,6 +14,7 @@ from helper.dims import (
     Box3,
     Direction,
     Joint,
+    Material,
     Measured,
     PrintRotation,
     Quantity,
@@ -93,4 +94,9 @@ if __name__ == '__main__':
 
     spec = Spec(Measured(1.0, 0.1), Assumed(2.0, 'not measured'))
     assert assumptions(spec) == ('guessed: not measured',), 'assumptions lists only Assumed fields, with reasons'
-    print('PASS: dims value types (Vec3, Box3, PrintRotation, Joint, Measured, Assumed, align, assumptions)')
+
+    pla = Material('PLA', Assumed(1.24, 'datasheet'))
+    assert pla.mass(1000) == 1.24, '1 cm³ of PLA weighs its density in grams'
+    assert rejects(lambda: Material('PLA', Assumed(0, 'bad'))), 'Material must reject zero density'
+    assert rejects(lambda: Material('', Measured(1.0))), 'Material must reject an empty name'
+    print('PASS: dims value types (Vec3, Box3, PrintRotation, Joint, Measured, Assumed, Material, align, assumptions)')

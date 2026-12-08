@@ -128,6 +128,22 @@ Quantity = Measured | Assumed
 
 
 @dataclass(frozen=True)
+class Material:
+    name: str
+    density: Quantity  # g/cm³
+
+    def __post_init__(self):
+        if not self.name:
+            raise ValueError('Material needs a non-empty name')
+        if not self.density.value > 0:
+            raise ValueError(f'Material density must be > 0 g/cm³, got {self.density.value:g}')
+
+    def mass(self, volume: float) -> float:
+        """Grams from a volume in mm³."""
+        return volume / 1000 * self.density.value
+
+
+@dataclass(frozen=True)
 class Rgb:
     r: float
     g: float
