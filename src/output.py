@@ -16,6 +16,13 @@ from helper.dims import ORIGIN, Box3, PrintRotation
 from helper.geom import bbox
 
 
+def prune(folder: Path, keep: set[str]) -> None:
+    """Delete files in `folder` that no current part produces (renamed or removed parts, failed temp files)."""
+    for stale in folder.glob('*') if folder.exists() else ():
+        if stale.is_file() and stale.name not in keep:
+            stale.unlink()
+
+
 def save(doc: Document, path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix('.building.FCStd')

@@ -16,7 +16,8 @@ importlib.invalidate_caches()
 for name, module in list(sys.modules.items()):
     if (getattr(module, '__file__', None) or '').startswith(SRC):
         del sys.modules[name]
-assemblies = importlib.import_module('assemblies')
+pipeline = importlib.import_module('pipeline')
 
-# BUILD_PREVIEW=1: model + checks only, skip document and 3MF outputs.
-print(json.dumps(assemblies.build(outputs=os.environ.get('BUILD_PREVIEW') != '1'), indent=1))
+# BUILD_PREVIEW=1: model + checks only, skip outputs. BUILD_PART=<name>: build only that part.
+report = pipeline.build(outputs=os.environ.get('BUILD_PREVIEW') != '1', only=os.environ.get('BUILD_PART') or None)
+print(json.dumps(report, indent=1))
