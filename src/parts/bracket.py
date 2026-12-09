@@ -149,8 +149,11 @@ class Bracket(Part[None]):
         expect.void('upright hole', shape, UPRIGHT_HOLE + Vec3(U / 2, 0, 0))
         expect.solid('upright beside hole', shape, UPRIGHT_HOLE + Vec3(U / 2, 0, SCREW.clearance_radius + 0.5))
         expect.solid('inside fillet', shape, Vec3(U + 0.3, W / 2, T + 0.3))
-        screws = {f'screw {i}': screw_at(p) for i, p in enumerate(HOLES)}
-        expect.clear('bracket', shape, screws, max_overlap_mm3=1e-3)
+        expect.clear('bracket', shape, Bracket.bought(inp), max_overlap_mm3=1e-3)
+
+    @staticmethod
+    def bought(inp: None) -> dict[str, Shape]:
+        return {f'screw {i}': screw_at(p) for i, p in enumerate(HOLES)}
 
 
 def screw_at(p: Vec3) -> Shape:

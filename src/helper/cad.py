@@ -113,6 +113,7 @@ class Edge(Shape, Protocol):
 
 class ViewObject(Protocol):
     ShapeColor: tuple[float, float, float]
+    Transparency: int
     Visibility: bool
 
 

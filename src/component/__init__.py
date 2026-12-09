@@ -46,6 +46,11 @@ class Part(ABC, Generic[In]):
     @abstractmethod
     def check(shape: Shape, inp: In) -> None: ...
 
+    @staticmethod
+    def bought(inp: In) -> dict[str, Shape]:
+        """Bought parts (screws, inserts) seated on this part, in its frame; shown as ghosts in the assembly, never printed."""
+        return {}
+
 
 @dataclass(frozen=True)
 class Placed(Generic[In]):

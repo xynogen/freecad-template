@@ -87,6 +87,15 @@ def placements(selected: set[str]) -> dict[str, tuple[Placed, Shape]]:
     return placed
 
 
+def ghosts(placed: dict[str, tuple[Placed, Shape]]) -> dict[str, Shape]:
+    """Each placed copy's bought parts, moved with it, keyed '<copy> <bought part>'."""
+    return {
+        f'{name} {item}': pattern.at(shape, p.at)
+        for name, (p, _) in placed.items()
+        for item, shape in p.part.bought(input_for(p.part, p.inp, f'where ASSEMBLY places {name}')).items()
+    }
+
+
 def build(outputs: bool = True, only: str | None = None) -> dict[str, object]:
     parts_built = shapes(only)
     placed = placements(set(parts_built))
@@ -96,7 +105,7 @@ def build(outputs: bool = True, only: str | None = None) -> dict[str, object]:
         for name, (cls, shape) in parts_built.items():
             output.three_mf(shape, OUT / '3mf' / f'{name}.3mf', cls.rotation, C.PRINTER.bed)
         document = 'assembly' if only is None else only
-        output.assembly(placed, OUT / 'cad' / f'{document}.FCStd')
+        output.assembly(placed, ghosts(placed), OUT / 'cad' / f'{document}.FCStd')
         if only is None:
             output.prune(OUT / '3mf', {f'{name}.3mf' for name in parts_built})
             output.prune(OUT / 'cad', {f'{document}.FCStd'})
