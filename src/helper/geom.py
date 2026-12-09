@@ -1,4 +1,6 @@
+import math
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from typing import TypeVar
 
 import Part
@@ -40,6 +42,17 @@ def disc(center: Vec3, radius: float) -> Face:
     if radius <= 0:
         raise ValueError(f'disc needs radius > 0, got {radius:g}')
     return Part.Face(Part.Wire(Part.makeCircle(radius, vector(center))))
+
+
+def hexagon(center: Vec3, across_flats: float) -> Face:
+    if across_flats <= 0:
+        raise ValueError(f'hexagon needs across_flats > 0, got {across_flats:g}')
+    r = across_flats / math.sqrt(3)
+    corners = [
+        Vec3(center.x + r * math.cos(math.pi / 3 * i), center.y + r * math.sin(math.pi / 3 * i), center.z)
+        for i in range(6)
+    ]
+    return Part.Face(Part.makePolygon([vector(c) for c in (*corners, corners[0])]))
 
 
 def hole(radius: float, depth: float, at: Vec3, direction: Direction) -> Shape:
@@ -126,3 +139,18 @@ def diagnose(name: str, shape: Shape) -> None:
         shape.check(True)
     except Exception as error:
         raise ValueError(f'{name}: shape check failed: {error}') from error
+
+
+@dataclass(frozen=True)
+class FlatEdges:
+    """Edges lying in the horizontal plane at `z`; `width` (X extent) picks one ring among several."""
+
+    name: str
+    count: int
+    z: float
+    width: float | None = None
+
+    def matches(self, shape: Shape, edge: Edge, /) -> bool:
+        b = edge.BoundBox
+        flat = abs(b.ZMin - self.z) < TOL and b.ZLength < TOL
+        return flat and (self.width is None or abs(b.XLength - self.width) < TOL)
