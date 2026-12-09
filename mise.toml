@@ -20,6 +20,10 @@ run = '$FREECAD "$PWD/scripts/build_headless.py" --pass --keep-open'
 description = "Pure-Python tests (no FreeCAD)"
 run = "uv run --no-project tests/helper/test_dims.py"
 
+[tasks.triangles]
+description = "Count triangles in OBJ/3MF files (default: all in out/; or pass paths)"
+run = 'xvfb-run -a -s "-screen 0 1654x931x24" $FREECAD "$PWD/scripts/count_obj_triangles.py" 2>&1 | sed -u "/^Nxt: AO/d"'
+
 [tasks.test-cad]
 description = "Geometry self-checks inside FreeCAD (patterns, sketch helpers)"
 run = 'xvfb-run -a -s "-screen 0 1654x931x24" $FREECAD "$PWD/tests/test_cad.py"'
@@ -27,3 +31,7 @@ run = 'xvfb-run -a -s "-screen 0 1654x931x24" $FREECAD "$PWD/tests/test_cad.py"'
 [tasks.lint]
 description = "ruff + ty (FreeCAD modules allowed unresolved)"
 run = "uvx ruff check . && uvx ty check"
+
+[tasks.render]
+description = "Build + PNG renders (iso/top/front/right) to out/render"
+run = 'xvfb-run -a -s "-screen 0 1654x931x24" $FREECAD "$PWD/scripts/render.py" 2>&1 | sed -u "/^Nxt: AO/d"'
