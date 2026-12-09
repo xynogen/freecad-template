@@ -1,8 +1,8 @@
 # Template status
 
 - This is a project template. `src/parts/bracket.py` is the reference part: copy it for each new part.
-- Project-owned files: `src/parts/` (one `Part` class per module; the build discovers it), `src/assemblies.py` (which parts sit where), `src/config.py` (printer, materials, mesh tolerance), `src/component/bought/` and `reference/` (bought-part sizes and their sources). Everything else (`src/pipeline.py`, `src/output.py`, `src/component/__init__.py`, `src/helper/`, `scripts/`, `build.FCMacro`, `mise.toml`) is framework code.
-- `Fit`, `Report` and joint placement below are required for real assemblies but are not yet in the template; add them in `src/helper/` and `src/assemblies.py` with the first assembly that has mating parts.
+- Project-owned files: `src/parts/` (one `Part` class per module; the build discovers it), `src/assemblies.py` (which parts sit where), `src/config.py` (printer, materials, mesh tolerance), `src/component/bought/` and `reference/` (bought-part sizes and their sources). Everything else (`src/pipeline.py`, `src/output.py`, `src/component/__init__.py`, `lib/helper/`, `scripts/`, `build.FCMacro`, `mise.toml`) is framework code.
+- `Fit`, `Report` and joint placement below are required for real assemblies but are not yet in the template; add them in `lib/helper/` and `src/assemblies.py` with the first assembly that has mating parts.
 - Tasks: `mise run build|gui|preview|render|triangles|test|test-cad|lint`. `BUILD_PART=<name>` limits `build` to one part. Rename `build.FCMacro` outputs and `BUILD_*` variables only if the project needs it.
 
 # Outputs
@@ -31,12 +31,13 @@ Every output is generated from the parts that the build finds; adding a part nee
 - Give each part class `color: ClassVar[Rgb]`, `rotation: ClassVar[PrintRotation]` and `material: ClassVar[Material]`; `Part` fails at class definition when one is missing. Implement `check(shape, inp) -> None` to verify the geometry. `shape(inp) -> Shape` defaults to `finish(base(), features)`; override it only when the part needs its input or a different build. Both methods are pure: no FreeCAD document, no view provider, no state stored on `self` between calls.
 - A part that holds bought items (screws, inserts, bearings) returns them from `bought(inp) -> dict[str, Shape]`, built from the `src/component/bought/` module and placed in the part's own frame. `check()` uses the same dict for its clearance checks, and the assembly shows them as grey, see-through ghosts. They are never printed or exported to 3MF. A bought reference that no part's `bought()` uses is not checked against the model.
 - Build PartDesign parts in a scratch document inside `shape()` and return the recomputed `.Shape`. Callers always receive a `Shape`.
-- Make the shape first, then finish it. `base() -> Shape` returns the complete form: every solid, hole, pocket and counterbore. `features` is an ordered tuple of `Fillet` and `Chamfer` values from `src/helper/finish.py`, applied by `finish()` to that complete form, so edge selectors see the final edges. Do not cut holes after rounding: a later cut can remove or split a rounded edge. Keep fillet, chamfer and selection logic out of `base()`.
+- Make the shape first, then finish it. `base() -> Shape` returns the complete form: every solid, hole, pocket and counterbore. `features` is an ordered tuple of `Fillet` and `Chamfer` values from `lib/helper/finish.py`, applied by `finish()` to that complete form, so edge selectors see the final edges. Do not cut holes after rounding: a later cut can remove or split a rounded edge. Keep fillet, chamfer and selection logic out of `base()`.
 - Select edges for a `Fillet` or `Chamfer` with a frozen `EdgeSelector` dataclass (a named class with `name`, `count` and `matches(shape, edge)`), never an inline `BoundBox` filter in the part body. A selector fails through `select(..., what, count)` when the edge count differs.
 - Pass the build result directly to callers and tests; do not recover it from the active document or an exported file. Apply colour, transparency, visibility and grouping only in the output layer, from the part's class data.
-- Reuse geometry utilities in `src/helper/geom.py` for shape operations and `src/helper/partdesign.py` for native features. Share repeated hole, chamfer, and fillet logic there; keep part-specific dimensions and edge choices with the part.
-- Keep `src/` flat: its top-level modules and packages (`config`, `assemblies`, `component`, `helper`, `parts`, ...) are imported by absolute name, with no project package around them. The repository name already says what the code is. Use absolute imports (`import config as C`, `from helper.geom import box`, `from parts import my_part`), never relative imports.
-- Put standalone automated tests in `tests/`, mirroring `src/` (for example, `src/parts/` → `tests/parts/`). Keep fit-test coupon geometry in the CAD source.
+- Reuse geometry utilities in `lib/helper/geom.py` for shape operations and `lib/helper/partdesign.py` for native features. Share repeated hole, chamfer, and fillet logic there; keep part-specific dimensions and edge choices with the part.
+- Keep the helper library in `lib/helper/`, apart from the project code in `src/`. It is project-independent: it never imports `config`, `component`, `parts` or anything else from `src/`; `src/` imports it. Put a helper there only when any part in any project could use it; keep part-specific code in `src/`.
+- Keep `src/` and `lib/` flat: their top-level modules and packages (`config`, `assemblies`, `component`, `parts` in `src/`; `helper` in `lib/`) are imported by absolute name, with no project package around them. Both folders are on the import path (`build.FCMacro`, `pyproject.toml`). Use absolute imports (`import config as C`, `from helper.geom import box`, `from parts import my_part`), never relative imports.
+- Put standalone automated tests in `tests/`, mirroring `src/` and `lib/` (for example, `src/parts/` → `tests/parts/`, `lib/helper/` → `tests/helper/`). Keep fit-test coupon geometry in the CAD source.
 - Make all geometry changes in checked-in source files under `src/` or in the relevant project macro. Run the saved code to rebuild and verify the model. Do not create, test-fit, or patch geometry through direct FreeCAD console or MCP `execute_code` calls.
 - Use direct FreeCAD code only for UI tasks, such as opening documents, toggling visibility, setting the view, or capturing renders. Run saved scripts or macros with `execute_file` or the project build tasks for geometry work.
 - Keep one canonical geometry per assembly part. Generate CAD, renders, and print exports from that same source. Keep fit-test coupons separate; do not introduce alternative part geometries unless requested.
@@ -46,7 +47,7 @@ Every output is generated from the parts that the build finds; adding a part nee
 - Use Astral `uv` for standalone Python scripts and dependency management, `ruff` for linting and formatting, and `ty` for type checking. Use `mise run lint` for the existing project checks.
 - Run FreeCAD macros and scripts that import FreeCAD inside FreeCAD’s bundled Python, not with `uv run`. Keep system Python for scripts that depend on system GTK/Cairo bindings.
 - Before you write a helper, check what FreeCAD already has: probe `dir(module)` in the installed FreeCAD's own Python (`Part.Shape`, `PartDesign`, `Draft`, `Assembly`, `Measure`, `Mesh`), and read `freecad-stubs` offline as a reference. Call the FreeCAD function directly unless a helper adds something: a project type (`Box3`, `Vec3`, `Direction`), input validation, or an error that names the numbers. Run it once on a small shape before you rely on it.
-- Type FreeCAD calls through the Protocols in `src/helper/cad.py`. Declare there only the FreeCAD API this project uses, and annotate shapes, vectors and placements with those Protocols. Do not depend on `freecad-stubs`: it is unmaintained and diverges from runtime behaviour. Switch to official FreeCAD stubs once FreeCAD ships them, and delete the matching Protocols in the same change.
+- Type FreeCAD calls through the Protocols in `lib/helper/cad.py`. Declare there only the FreeCAD API this project uses, and annotate shapes, vectors and placements with those Protocols. Do not depend on `freecad-stubs`: it is unmaintained and diverges from runtime behaviour. Switch to official FreeCAD stubs once FreeCAD ships them, and delete the matching Protocols in the same change.
 
 # Comments
 
@@ -58,7 +59,7 @@ Every output is generated from the parts that the build finds; adding a part nee
 # Types
 
 - Annotate every public function, method and dataclass field. Do not use `Any` in a public signature.
-- Keep FreeCAD types at the boundary. Use plain value types inside the model: `Vec3`, `Span`, `Box3`, `Direction`, `PrintRotation`, `Rgb`, `Transparency` from `src/helper/dims.py`. Convert to `App.Vector` or `App.Placement` only where FreeCAD is called.
+- Keep FreeCAD types at the boundary. Use plain value types inside the model: `Vec3`, `Span`, `Box3`, `Direction`, `PrintRotation`, `Rgb`, `Transparency` from `lib/helper/dims.py`. Convert to `App.Vector` or `App.Placement` only where FreeCAD is called.
 - Pass a region as `Box3`, not six loose floats. Pass a direction as `Direction`, not a vector literal.
 - Tag every physical input as `Measured(value, tol)` or `Assumed(value, reason)`. Do not mark an unmeasured value only in a comment; reports list `Assumed` values from the data.
 - Group the values of one bought or calibrated item in a frozen spec dataclass, such as `InsertSpec` or `ScrewSpec`. Derive dependent values (maximum size, pocket depth) as properties, not as separate constants.
@@ -82,7 +83,7 @@ Every output is generated from the parts that the build finds; adding a part nee
 - Keep assertions out of the construction flow. `base()`, `shape()` and their geometry helpers create shapes; they do not interleave construction with verification.
 - Validate constants and parameters before construction, in one block at the top of the module or in a dedicated validation method.
 - Verify results in `check()` or a named check method that receives the build result.
-- Write geometry checks with the named helpers in `src/helper/expect.py` (for example `expect.solid`, `expect.void`, `expect.clear`, `expect.single_solid`). Each helper asserts one requirement and stops at the first failure. Do not repeat raw `common().Volume < TOL` or `isInside(...)` probes in part code.
+- Write geometry checks with the named helpers in `lib/helper/expect.py` (for example `expect.solid`, `expect.void`, `expect.clear`, `expect.single_solid`). Each helper asserts one requirement and stops at the first failure. Do not repeat raw `common().Volume < TOL` or `isInside(...)` probes in part code.
 - Use one condition per assertion and a message that states the failed requirement.
 - Pair each present-feature check with an absent-space check, such as a hole being empty and its surrounding wall being solid.
-- Put edge and face selection checks in shared selector helpers in `src/helper/geom.py` so part construction stays readable.
+- Put edge and face selection checks in shared selector helpers in `lib/helper/geom.py` so part construction stays readable.

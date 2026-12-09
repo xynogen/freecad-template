@@ -5,7 +5,7 @@
 line-length = 120
 target-version = "py311"
 extend-include = ["*.FCMacro"]
-src = ["src"]
+src = ["src", "lib"]
 
 [tool.ruff.lint]
 ignore = ["UP031"]  # %-formatting is valid; not worth churning working geometry code.
@@ -18,7 +18,7 @@ quote-style = "preserve"
 
 [tool.ty.environment]
 python-version = "3.11"
-extra-paths = ["src"]
+extra-paths = ["src", "lib"]
 
 [tool.ty.analysis]
 # Provided by FreeCAD's bundled Python / system GTK at run time, not installable here.

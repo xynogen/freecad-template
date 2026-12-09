@@ -63,14 +63,14 @@ You write parts and say where they sit. The framework finds the parts, builds an
 flowchart LR
     P["src/parts/*.py"] --> B["pipeline"]
     A["assemblies.py"] --> B
-    H["helper/"] --> P
+    H["lib/helper/"] --> P
     B --> M["out/3mf"]
     B --> C["out/cad"]
     B --> R["out/render"]
 ```
 
 - **`src/parts/`** and **`assemblies.py`**: what a project edits, together with `config.py`, `component/bought/` and `reference/`.
-- **`helper/`**: typed shape helpers (`geom`, `pattern`, `finish`, `expect`) over FreeCAD.
+- **`lib/helper/`**: the helper library, separate from the project code: typed shape helpers (`geom`, `pattern`, `finish`, `expect`) over FreeCAD. It never imports from `src/`.
 - **`pipeline`**: finds every part, runs `shape()` and `check()`, writes the files.
 
 How one part is built:
@@ -92,7 +92,8 @@ src/
   output.py          save FCStd with colours, export watertight 3MF, prune stale files
   component/         Part[In] base class, Placed; bought/ for bought-part sizes and ghost shapes (edit bought/)
   parts/             one module per printed part (edit this; start from bracket.py)
-  helper/
+lib/
+  helper/            the helper library; never imports from src/
     cad.py           Protocols for the FreeCAD API this project uses
     dims.py          plain value types: Vec3, Box3, Span, Direction, Joint, Measured, Assumed, ...
     geom.py          typed shape helpers: box, hole, hexagon, extrude, revolve, loft, sweep, shell, bbox, ...
@@ -102,7 +103,7 @@ src/
     expect.py        named geometry assertions used in check()
 reference/           source sheets for bought-part sizes (ISO 4762 screws)
 scripts/             build runners and output generation, no geometry
-tests/               mirrors src/; test_cad.py is the FreeCAD entry point
+tests/               mirrors src/ and lib/; test_cad.py is the FreeCAD entry point
 build.FCMacro        entry point; reloads modules, then calls pipeline.build()
 ```
 

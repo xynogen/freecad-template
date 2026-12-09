@@ -1,4 +1,5 @@
-"""Build every part: run in FreeCAD (Macro > Macros...) or via `mise run build`. Code lives in src/, outputs in out/."""
+"""Build every part: run in FreeCAD (Macro > Macros...) or via `mise run build`.
+Project code in src/, the helper library in lib/, outputs in out/."""
 
 import importlib
 import json
@@ -6,15 +7,17 @@ import os
 import sys
 from pathlib import Path
 
-SRC = str(Path(__file__).resolve().parent / 'src') if '__file__' in globals() else None
-assert SRC, 'Run via exec(..., {"__file__": path}) or as a FreeCAD macro file.'
-if SRC not in sys.path:
-    sys.path.insert(0, SRC)
+ROOT = Path(__file__).resolve().parent if '__file__' in globals() else None
+assert ROOT, 'Run via exec(..., {"__file__": path}) or as a FreeCAD macro file.'
+PATHS = (str(ROOT / 'src'), str(ROOT / 'lib'))
+for path in reversed(PATHS):
+    if path not in sys.path:
+        sys.path.insert(0, path)
 # FreeCAD keeps one Python session: drop cached modules so edits are picked up; no .pyc (stale bytecode bit us before).
 sys.dont_write_bytecode = True
 importlib.invalidate_caches()
 for name, module in list(sys.modules.items()):
-    if (getattr(module, '__file__', None) or '').startswith(SRC):
+    if (getattr(module, '__file__', None) or '').startswith(PATHS):
         del sys.modules[name]
 pipeline = importlib.import_module('pipeline')
 
