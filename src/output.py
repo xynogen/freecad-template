@@ -1,9 +1,9 @@
-"""Write build outputs: FreeCAD documents and print-oriented, watertight 3MFs.
+"""Write build outputs: FreeCAD documents and print-oriented, watertight 3MFs. Colour and grouping live here only.
 Outputs are regenerated on every build; each file is written to a temp name first, so a failed build keeps the old one."""
 
 import os
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
 import FreeCAD as App
 import Mesh
@@ -14,6 +14,11 @@ from helper import expect
 from helper.cad import Document, Shape, TriMesh, vector
 from helper.dims import ORIGIN, Box3, PrintRotation
 from helper.geom import bbox
+
+if TYPE_CHECKING:
+    from component import Placed
+
+ASSEMBLY_DOC = 'Assembly'
 
 
 def prune(folder: Path, keep: set[str]) -> None:
@@ -31,6 +36,21 @@ def save(doc: Document, path: Path) -> None:
     doc.FileName = str(path)
 
 
+def assembly(placed: 'dict[str, tuple[Placed, Shape]]', path: Path) -> Document:
+    """One Part::Feature per placed copy, coloured from its part class when a GUI is up. Replaces an earlier run's document."""
+    if ASSEMBLY_DOC in App.listDocuments():
+        App.closeDocument(ASSEMBLY_DOC)
+    doc = cast(Document, App.newDocument(ASSEMBLY_DOC))
+    for name, (p, shape) in placed.items():
+        obj = doc.addObject('Part::Feature', name)
+        obj.Shape = shape
+        if App.GuiUp:
+            obj.ViewObject.ShapeColor = p.part.color.as_tuple()
+    doc.recompute()
+    save(doc, path)
+    return doc
+
+
 def in_print_orientation(shape: Shape, rotation: PrintRotation) -> Shape:
     """Rotate, then drop onto the bed at the origin. Uses real extents: spline control points can lie below a flat face."""
     printed = shape.copy()
@@ -44,12 +64,8 @@ def in_print_orientation(shape: Shape, rotation: PrintRotation) -> Shape:
 def three_mf(shape: Shape, path: Path, rotation: PrintRotation = PrintRotation.NONE, bed: Box3 | None = None) -> Box3:
     """Export `shape` in print orientation as a watertight 3MF. Returns its extents; fails if it exceeds `bed`."""
     printed = in_print_orientation(shape, rotation)
-    size = bbox(printed).size
     if bed is not None:
-        room = bed.size
-        assert size.x <= room.x and size.y <= room.y and size.z <= room.z, (
-            f'{path.name}: {size.x:.1f} x {size.y:.1f} x {size.z:.1f} mm does not fit the {room.x:g} x {room.y:g} x {room.z:g} mm bed'
-        )
+        expect.fits_bed(path.name, printed, bed)
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix('.building.3mf')
     # MeshPart preserves shared fillet boundaries; the default exporter can leave cracks there.

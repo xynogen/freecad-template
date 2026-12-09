@@ -1,0 +1,158 @@
+"""Reference part: printed L bracket fastened with ISO 4762 M4 screws (component/bought/fasteners).
+Base: two counterbored holes, screw heads sit below the top face. Upright: one clearance hole. Copy this file for a new part."""
+
+from dataclasses import dataclass
+from typing import ClassVar
+
+import config as C
+from component import Part
+from component.bought import fasteners
+from helper import expect, pattern
+from helper.cad import Shape
+from helper.dims import Assumed, Box3, Direction, Material, PrintRotation, Quantity, Rgb, Span, Vec3
+from helper.finish import Chamfer, Feature, Fillet
+from helper.geom import box, hole
+
+SCREW = fasteners.M4
+
+
+@dataclass(frozen=True)
+class Plate:
+    length: Quantity
+    width: Quantity
+    thickness: Quantity
+
+
+@dataclass(frozen=True)
+class Counterbore:
+    """Screw head pocket: head diameter plus clearance, and the head height plus a recess so the head sits below the face."""
+
+    clearance: Quantity
+    recess: Quantity
+
+    @property
+    def radius(self) -> float:
+        return SCREW.head_radius + self.clearance.value / 2
+
+    @property
+    def depth(self) -> float:
+        return SCREW.head_height.value + self.recess.value
+
+
+@dataclass(frozen=True)
+class Rounding:
+    inside: Quantity
+    edge_break: Quantity
+
+
+BASE = Plate(
+    length=Assumed(40.0, 'demo size'),
+    width=Assumed(20.0, 'demo size'),
+    thickness=Assumed(6.0, 'room for the M4 counterbore plus a 1.5 mm floor'),
+)
+UPRIGHT = Plate(
+    length=Assumed(20.0, 'demo size; height above the base'),
+    width=BASE.width,
+    thickness=Assumed(4.0, 'demo size'),
+)
+POCKET = Counterbore(
+    clearance=Assumed(0.6, 'printed hole shrink allowance; test-fit with a coupon'),
+    recess=Assumed(0.5, 'head sits below the face'),
+)
+ROUND = Rounding(
+    inside=Assumed(3.0, 'stiffens the inside corner'),
+    edge_break=Assumed(0.8, 'breaks sharp outer edges'),
+)
+SCREW_LENGTH = Assumed(10.0, 'M4 x 10, through the base into the mating part')
+
+assert POCKET.depth < BASE.thickness.value - 1.0, 'counterbore must leave at least 1 mm of floor under the head'
+assert ROUND.inside.value < UPRIGHT.length.value - SCREW.clearance_radius * 2, (
+    'inside fillet must clear the upright hole'
+)
+
+L, W, T = BASE.length.value, BASE.width.value, BASE.thickness.value
+H, U = UPRIGHT.length.value, UPRIGHT.thickness.value
+HOLES = (Vec3(L * 0.4, W / 2, 0), Vec3(L * 0.8, W / 2, 0))
+UPRIGHT_HOLE = Vec3(0, W / 2, T + H / 2)
+REGION = Box3(Span(0, L), Span(0, W), Span(0, T + H))
+
+
+def through(at: Vec3) -> Shape:
+    return hole(SCREW.clearance_radius, T + 2, Vec3(at.x, at.y, -1), Direction.Z_POS)
+
+
+def counterbore(at: Vec3) -> Shape:
+    return hole(POCKET.radius, POCKET.depth + 1, Vec3(at.x, at.y, T - POCKET.depth), Direction.Z_POS)
+
+
+def upright_hole() -> Shape:
+    return hole(SCREW.clearance_radius, U + 2, Vec3(-1, UPRIGHT_HOLE.y, UPRIGHT_HOLE.z), Direction.X_POS)
+
+
+class InsideCorner:
+    """The edge where the upright meets the base top face."""
+
+    name = 'inside corner'
+    count = 1
+
+    @staticmethod
+    def matches(shape: Shape, edge) -> bool:
+        b = edge.BoundBox
+        return abs(b.XMin - U) < 1e-6 and b.XLength < 1e-6 and abs(b.ZMin - T) < 1e-6 and b.ZLength < 1e-6
+
+
+class OuterTopEdges:
+    """The straight edges along Y on the base's far end and the upright's top: the edges a hand touches."""
+
+    name = 'outer top edges'
+    count = 3
+
+    @staticmethod
+    def matches(shape: Shape, edge) -> bool:
+        b = edge.BoundBox
+        along_y = b.XLength < 1e-6 and b.ZLength < 1e-6 and abs(b.YLength - W) < 1e-6
+        base_end = abs(b.XMin - L) < 1e-6 and abs(b.ZMin - T) < 1e-6
+        upright_top = abs(b.ZMin - (T + H)) < 1e-6
+        return along_y and (base_end or upright_top)
+
+
+class Bracket(Part[None]):
+    color: ClassVar[Rgb] = Rgb(0.2, 0.5, 0.8)
+    rotation: ClassVar[PrintRotation] = PrintRotation.NONE
+    material: ClassVar[Material] = C.PLA
+
+    @staticmethod
+    def base() -> Shape:
+        """The complete form: plates, then every hole and pocket. Rounding comes after, in `features`."""
+        plate = box(Box3(Span(0, L), Span(0, W), Span(0, T)))
+        solid = plate.fuse(box(Box3(Span(0, U), Span(0, W), Span(0, T + H)))).removeSplitter()
+        holes = [upright_hole(), *(through(p) for p in HOLES), *(counterbore(p) for p in HOLES)]
+        return solid.cut(holes).removeSplitter()
+
+    features: ClassVar[tuple[Feature, ...]] = (
+        Fillet(InsideCorner(), ROUND.inside.value),
+        Chamfer(OuterTopEdges(), ROUND.edge_break.value),
+    )
+
+    @staticmethod
+    def check(shape: Shape, inp: None) -> None:
+        expect.single_solid('bracket', shape)
+        expect.extent('bracket', shape, REGION)
+        floor = T - POCKET.depth
+        for i, p in enumerate(HOLES):
+            expect.void(f'hole {i} shank', shape, Vec3(p.x, p.y, floor / 2))
+            expect.solid(
+                f'hole {i} floor beside shank', shape, Vec3(p.x + SCREW.clearance_radius + 0.3, p.y, floor / 2)
+            )
+            expect.void(f'hole {i} counterbore', shape, Vec3(p.x + POCKET.radius - 0.2, p.y, T - POCKET.depth / 2))
+            expect.solid(f'hole {i} wall around counterbore', shape, Vec3(p.x + POCKET.radius + 0.3, p.y, T - 0.5))
+        expect.void('upright hole', shape, UPRIGHT_HOLE + Vec3(U / 2, 0, 0))
+        expect.solid('upright beside hole', shape, UPRIGHT_HOLE + Vec3(U / 2, 0, SCREW.clearance_radius + 0.5))
+        expect.solid('inside fillet', shape, Vec3(U + 0.3, W / 2, T + 0.3))
+        screws = {f'screw {i}': screw_at(p) for i, p in enumerate(HOLES)}
+        expect.clear('bracket', shape, screws, max_overlap_mm3=1e-3)
+
+
+def screw_at(p: Vec3) -> Shape:
+    """Bought screw seated in the counterbore: head top at the pocket top minus the recess."""
+    return pattern.at(fasteners.shape(SCREW, SCREW_LENGTH.value), Vec3(p.x, p.y, T - POCKET.depth))

@@ -1,11 +1,16 @@
-"""Geometry self-checks for helper.pattern and the sketch helpers. Run inside FreeCAD: `mise run test-cad`."""
+"""Self-checks inside FreeCAD: helper.pattern, sketch helpers, the pipeline contract, and every part builds and checks.
+Run by `mise run test-cad`; the result goes to out/test-cad.log (the GUI binary does not forward stdout)."""
 
+import contextlib
 import os
 import sys
 import traceback
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'src'))
+sys.path.insert(0, str(ROOT / 'tests'))
+LOG = ROOT / 'out' / 'test-cad.log'
 
 import FreeCAD as App
 
@@ -106,14 +111,24 @@ def check_sketches():
     raise AssertionError('rounded_rect must reject a radius of half the side')
 
 
-status = 0
-try:
-    check_helpers()
-    check_patterns()
-    check_sketches()
-    print('PASS: pattern and sketch helpers')
-except Exception:  # noqa: BLE001 - report and return a nonzero status
-    traceback.print_exc()
-    status = 1
-sys.stdout.flush()
+def main() -> int:
+    import test_pipeline
+
+    try:
+        check_helpers()
+        check_patterns()
+        check_sketches()
+        print('PASS: pattern and sketch helpers')
+        test_pipeline.check_contract()
+        print('PASS: pipeline contract (inputs, duplicate placements, required part fields)')
+        print(f'PASS: every part builds and checks: {test_pipeline.check_every_part()}')
+    except Exception:  # noqa: BLE001 - report and return a nonzero status
+        traceback.print_exc()
+        return 1
+    return 0
+
+
+LOG.parent.mkdir(parents=True, exist_ok=True)
+with LOG.open('w') as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+    status = main()
 os._exit(status)

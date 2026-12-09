@@ -2,7 +2,7 @@
 
 Template for scripted, checkable, 3D-printable FreeCAD projects. Parts are typed Python classes; every part carries its own geometry check; one source builds the CAD document and the print files.
 
-Extracted from a working multi-part project. It builds out of the box with one example part, `socket_screw` (ISO 4762 M4, sized from `reference/`).
+Extracted from a working multi-part project. It builds out of the box with one example part, `bracket`: a printed L bracket fastened with ISO 4762 M4 screws (sized from `reference/`), placed twice in the assembly.
 
 ## Requirements
 
@@ -19,43 +19,41 @@ FreeCAD defaults to the Flatpak. Use another install with `FREECAD=/path/to/Free
 
 ```sh
 mise trust
-mise run build      # out/cad/assembly.FCStd and out/3mf/socket_screw.3mf
+mise run build      # out/cad/assembly.FCStd and out/3mf/bracket.3mf
 mise run render     # out/render/{iso,top,front,right}.png
 mise run test       # pure-Python tests, no FreeCAD
-mise run test-cad   # geometry self-checks inside FreeCAD
-mise run lint       # ruff + ty
+mise run test-cad   # inside FreeCAD: helpers, pipeline contract, every part
+mise run lint       # ruff check + format check + ty
+mise run triangles  # triangle count per 3MF in out/
 ```
 
 | Task | What it does |
 |---|---|
-| `build` | Headless build: finds every part, runs its `check()`, writes FCStd and watertight 3MF |
+| `build` | Headless build: finds every part, runs its `check()`, checks the bed size, writes FCStd and watertight 3MF |
 | `gui` | Same build in a FreeCAD window; the assembly stays open |
 | `preview` | Model and checks only, no outputs (fast) |
-| `render` | Build, then PNG renders of the assembly (iso, top, front, right), coloured from each part class |
+| `render` | Build, then PNG renders of the assembly (iso, top, front, right) |
 | `test` | `tests/helper/test_dims.py` with plain Python |
-| `test-cad` | `tests/test_cad.py`: patterns and sketch helpers in FreeCAD |
-| `lint` | `ruff check` and `ty check` |
+| `test-cad` | `tests/test_cad.py` in FreeCAD: helper self-checks, pipeline contract, every part builds and checks |
+| `lint` | `ruff check`, `ruff format --check` and `ty check` (the same as CI) |
+| `triangles` | Triangle count per 3MF/OBJ in `out/`, plain Python |
 
 `BUILD_PART=<name> mise run build` builds and checks one part only and writes `out/cad/<name>.FCStd`. An unknown name fails with the list of parts found.
 
-A failed `check()` or test exits non-zero, so the task fails.
+A failed `check()` or test exits non-zero, so the task fails. The FreeCAD GUI binary does not print to the terminal, so the build writes its report and any traceback to `out/build.log` and the task prints it.
 
 ## Outputs
 
-Outputs follow the parts in `src/parts/`. Adding, renaming or removing a part needs no script change, and stale files are deleted on the next run.
+Outputs follow the parts in `src/parts/`. Adding, renaming or removing a part needs no script change: `build` deletes stale files in `out/3mf/` and `out/cad/`.
 
 | Path | From | Content |
 |---|---|---|
-| `out/3mf/<part>.3mf` | `build` | One per part, in print orientation, watertight-checked |
-| `out/cad/assembly.FCStd` | `build` | The parts listed in `ASSEMBLY`, at their positions |
+| `out/3mf/<part>.3mf` | `build` | One per part, on its own, in print orientation, bed-checked and watertight-checked |
+| `out/cad/assembly.FCStd` | `build` | Every copy listed in `ASSEMBLY`, at its position, coloured from its part class |
 | `out/render/*.png` | `render` | Four views of the assembly, no navigation cube |
+| `out/build.log` | `build`, `render` | The JSON report (parts, placed copies, mass) or the traceback |
 
-Count the triangles in the print files with plain Python:
-
-```sh
-python3 scripts/count_obj_triangles.py              # every .3mf and .obj in out/
-python3 scripts/count_obj_triangles.py part.3mf     # given files only
-```
+Pass files to count other meshes: `python3 scripts/count_triangles.py part.3mf`.
 
 ## Architecture
 
@@ -71,7 +69,7 @@ flowchart LR
     B --> R["out/render"]
 ```
 
-- **`src/parts/`** and **`assemblies.py`**: the only files a project edits.
+- **`src/parts/`** and **`assemblies.py`**: what a project edits, together with `config.py`, `component/bought/` and `reference/`.
 - **`helper/`**: typed shape helpers (`geom`, `pattern`, `finish`, `expect`) over FreeCAD.
 - **`pipeline`**: finds every part, runs `shape()` and `check()`, writes the files.
 
@@ -79,36 +77,36 @@ How one part is built:
 
 ```mermaid
 flowchart LR
-    A["base()"] --> B["features"] --> C["finish()"] --> D["check()"] --> E["3MF"]
+    A["base()<br/>complete form"] --> B["finish()<br/>fillets, chamfers"] --> C["check()"] --> D["3MF"]
 ```
 
-`base()` makes the main solids. `features` lists fillets, chamfers and cuts in order. `check()` must pass before the 3MF is written.
+`base()` makes the complete form: every solid, hole and pocket. `features` lists the fillets and chamfers, which `finish()` applies to that form, so edge selectors see the final edges. `check()` must pass before the 3MF is written.
 
 ## Layout
 
 ```
 src/
-  config.py          project-wide constants
+  config.py          printer bed, materials, mesh tolerance (edit this)
   assemblies.py      ASSEMBLY: which parts sit where (edit this)
   pipeline.py        discover parts, build, check, write outputs (framework)
-  output.py          save FCStd, export watertight 3MF, prune stale files
-  component/         Part[In] base class, Placed; bought/ for bought-part references
-  parts/             one module per printed part (edit this; start from socket_screw.py)
+  output.py          save FCStd with colours, export watertight 3MF, prune stale files
+  component/         Part[In] base class, Placed; bought/ for bought-part sizes and ghost shapes (edit bought/)
+  parts/             one module per printed part (edit this; start from bracket.py)
   helper/
     cad.py           Protocols for the FreeCAD API this project uses
     dims.py          plain value types: Vec3, Box3, Span, Direction, Joint, Measured, Assumed, ...
     geom.py          typed shape helpers: box, hole, hexagon, extrude, revolve, loft, sweep, shell, bbox, ...
     pattern.py       linear, grid, polar, holes_at, mirrored
     partdesign.py    PartDesign and constrained-sketch helpers (rectangle, polygon, rounded_rect, slot)
-    finish.py        Fillet, Chamfer, Cut and finish()
+    finish.py        Fillet, Chamfer and finish()
     expect.py        named geometry assertions used in check()
 reference/           source sheets for bought-part sizes (ISO 4762 screws)
 scripts/             build runners and output generation, no geometry
-tests/               mirrors src/
+tests/               mirrors src/; test_cad.py is the FreeCAD entry point
 build.FCMacro        entry point; reloads modules, then calls pipeline.build()
 ```
 
-A project edits only `src/parts/` and `src/assemblies.py`. A part's name is its module file name (`parts/socket_screw.py` gives `socket_screw`), so keep one `Part` class per module.
+A part's name is its module file name (`parts/bracket.py` gives `bracket`), so keep one `Part` class per module. To place a part twice, give each `Placed` a distinct `label=`.
 
 `src/` is flat and imported by absolute name (`from helper.geom import box`).
 
@@ -127,32 +125,33 @@ Each helper takes the project's types (`Box3`, `Vec3`, `Direction`, `Span`) and 
 | Offset, distance | `offset`, `distance` | `makeOffsetShape`, `distToShape` | one number instead of a tuple |
 | Real extents | `bbox(shape)` | `optimalBoundingBox` | returns `Box3`; ignores spline control points |
 | Shape diagnosis | `diagnose(name, shape)` | `Shape.check(True)` | error names the part |
-| Fillet, chamfer, cut | `Fillet`, `Chamfer`, `Cut`, `finish` (`helper/finish.py`) | `makeFillet`, `makeChamfer`, `cut` | ordered `features`; edge count asserted |
+| Fillet, chamfer | `Fillet`, `Chamfer`, `finish` (`helper/finish.py`) | `makeFillet`, `makeChamfer` | applied to the complete form; edge count asserted |
 | Edge selection | `FlatEdges(name, count, z, width)` (`helper/geom.py`) | `Edge.BoundBox` | ring edges at a height, optionally by diameter |
 | Arrays and mirror | `linear`, `grid`, `polar`, `holes_at`, `mirrored` (`helper/pattern.py`) | `translated`, `rotate`, `mirror` | plain shapes to fuse or cut once |
 | Sketch profiles | `polygon`, `rounded_rect`, `slot` (`helper/partdesign.py`) | `Sketcher.Constraint` | fully constrained; `check_constrained` names the sketch |
 | Checks | `expect.*` (`helper/expect.py`) | `isInside`, `common`, `distToShape`, mesh checks | message names the point, axis or overlap |
-| 3MF export | `output.three_mf` | `MeshPart`, `Mesh` | print orientation, bed fit, watertight check |
+| 3MF export | `output.three_mf` | `MeshPart`, `Mesh` | print orientation, bed fit (`config.PRINTER`), watertight check |
 
 Before you write a new helper, check what FreeCAD already has (`AGENTS.md`). Add a helper only when it adds a type, a validation or a clearer error.
 
 ## Add a part
 
-1. Copy `src/parts/socket_screw.py` to `src/parts/<name>.py`.
+1. Copy `src/parts/bracket.py` to `src/parts/<name>.py`.
 2. Describe dimensions in frozen dataclasses; validate in `__post_init__`. Take bought-part sizes from `src/component/bought/`, sourced from `reference/`.
-3. Build the solid in `base()`; list fillets, chamfers and cuts in `features`.
+3. Make the complete form in `base()`: solids, holes, pockets. List fillets and chamfers in `features`; they are applied last.
 4. Verify with `check()`, using `helper/expect.py`. Pair each present feature with an absent-space check.
 5. Run `mise run build`: the part is found on its own. Use `BUILD_PART=<name> mise run build` for that part only. Add it to `ASSEMBLY` in `src/assemblies.py` to place it in the assembly.
 
 ## Example part
 
-`src/parts/socket_screw.py` is an ISO 4762 M4 socket head cap screw. Its sizes come from `fasteners.M4`, which copies `reference/ISO_4762_Socket_Head_Cap_Screws_ref.txt`. It shows:
+`src/parts/bracket.py` is a printed L bracket fastened with ISO 4762 M4 screws. It shows:
 
-- a bought-part spec (`ScrewSpec`) with derived values (`minor_diameter`, `clearance_radius`)
-- `base()` plus ordered `features`: head chamfer, end chamfer, underhead fillet, hex socket with a 118° cone floor
-- a `check()` that pairs each feature with the space around it (socket empty, wall under it solid)
+- bought-part sizes from `fasteners.M4` (`component/bought/fasteners.py`), copied from `reference/ISO_4762_Socket_Head_Cap_Screws_ref.txt` and tagged `Assumed` with their source
+- `base()` as the complete form: two plates, two counterbored M4 holes in the base, one clearance hole in the upright
+- `features` applied after: an inside-corner fillet and edge-break chamfers
+- a `check()` that pairs each feature with the space around it, and checks that the bought screw ghost (`fasteners.shape`) sits in each counterbore without touching the bracket
 
-The thread is not modelled; the shank is drawn at the nominal diameter.
+`assemblies.py` places the bracket twice, as `bracket_left` and `bracket_right`.
 
 ## Conventions
 

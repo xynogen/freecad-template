@@ -55,3 +55,10 @@ def watertight(name: str, mesh: TriMesh) -> None:
     assert mesh.isSolid(), f'{name}: mesh is not a closed solid'
     assert not mesh.hasNonManifolds(), f'{name}: mesh has non-manifold edges'
     assert not mesh.hasSelfIntersections(), f'{name}: mesh intersects itself'
+
+
+def fits_bed(name: str, shape: Shape, bed: Box3) -> None:
+    size, room = bbox(shape).size, bed.size
+    assert size.x <= room.x and size.y <= room.y and size.z <= room.z, (
+        f'{name}: {size.x:.1f} x {size.y:.1f} x {size.z:.1f} mm does not fit the {room.x:g} x {room.y:g} x {room.z:g} mm bed'
+    )

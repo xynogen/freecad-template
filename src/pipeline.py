@@ -3,14 +3,14 @@
 import importlib
 import inspect
 import pkgutil
+import typing
 from pathlib import Path
 
-import FreeCAD as App
-
 import assemblies
+import config as C
 import output
 import parts
-from component import Part
+from component import Part, Placed
 from helper import expect, pattern
 from helper.cad import Shape
 
@@ -35,45 +35,73 @@ def discover() -> dict[str, type[Part]]:
     return found
 
 
+def needs_input(cls: type[Part]) -> bool:
+    """True when the part subclasses Part[In] with an In other than None."""
+    for base in getattr(cls, '__orig_bases__', ()):
+        if typing.get_origin(base) is Part:
+            (arg,) = typing.get_args(base)
+            return arg is not None and arg is not type(None)
+    return False
+
+
+def input_for(cls: type[Part], inp: object, where: str) -> object:
+    chosen = cls.default_input if inp is None else inp
+    if chosen is None and needs_input(cls):
+        raise ValueError(f'part {cls.name} needs an input {where}: set {cls.__qualname__}.default_input or pass inp=')
+    return chosen
+
+
+def built(cls: type[Part], inp: object) -> Shape:
+    shape = cls.shape(inp)
+    cls.check(shape, inp)
+    return shape
+
+
 def shapes(only: str | None = None) -> dict[str, tuple[type[Part], Shape]]:
-    """Build and check every discovered part (or just `only`); inputs come from the assembly."""
+    """Build and check every discovered part on its own (or just `only`), with its default input."""
     catalogue = discover()
     if only is not None and only not in catalogue:
         raise ValueError(f'unknown part {only!r}; found {sorted(catalogue)}')
-    inputs = {placed.part.name: placed.inp for placed in assemblies.ASSEMBLY}
-    built: dict[str, tuple[type[Part], Shape]] = {}
-    for name, cls in catalogue.items():
-        if only in (None, name):
-            shape = cls.shape(inputs.get(name))
-            cls.check(shape, inputs.get(name))
-            built[name] = (cls, shape)
-    return built
+    return {
+        name: (cls, built(cls, input_for(cls, None, 'to be built on its own')))
+        for name, cls in catalogue.items()
+        if only in (None, name)
+    }
+
+
+def placements(selected: set[str]) -> dict[str, tuple[Placed, Shape]]:
+    """Build each placed copy with its own input, moved to its position, keyed by its unique name."""
+    names = [p.name for p in assemblies.ASSEMBLY]
+    if duplicates := sorted({n for n in names if names.count(n) > 1}):
+        raise ValueError(f'ASSEMBLY places {duplicates} more than once: give each copy a distinct label=')
+    cache: dict[tuple[str, object], Shape] = {}
+    placed: dict[str, tuple[Placed, Shape]] = {}
+    for p in assemblies.ASSEMBLY:
+        if p.part.name not in selected:
+            continue
+        inp = input_for(p.part, p.inp, f'where ASSEMBLY places {p.name}')
+        key = (p.part.name, inp)
+        if key not in cache:
+            cache[key] = built(p.part, inp)
+        placed[p.name] = (p, pattern.at(cache[key], p.at))
+    return placed
 
 
 def build(outputs: bool = True, only: str | None = None) -> dict[str, object]:
-    built = shapes(only)
-    selected = {name: cls for name, (cls, _) in built.items()}
-    shapes_by_name = {name: shape for name, (_, shape) in built.items()}
-
-    placed = {
-        p.part.name: pattern.at(shapes_by_name[p.part.name], p.at)
-        for p in assemblies.ASSEMBLY
-        if p.part.name in shapes_by_name
-    }
-    expect.disjoint(placed)
+    parts_built = shapes(only)
+    placed = placements(set(parts_built))
+    expect.disjoint({name: shape for name, (_, shape) in placed.items()})
 
     if outputs:
+        for name, (cls, shape) in parts_built.items():
+            output.three_mf(shape, OUT / '3mf' / f'{name}.3mf', cls.rotation, C.PRINTER.bed)
+        document = 'assembly' if only is None else only
+        output.assembly(placed, OUT / 'cad' / f'{document}.FCStd')
         if only is None:
-            output.prune(OUT / '3mf', {f'{name}.3mf' for name in discover()})
-        for name, cls in selected.items():
-            output.three_mf(shapes_by_name[name], OUT / '3mf' / f'{name}.3mf', cls.rotation)
-        doc = App.newDocument('Assembly')
-        for name, shape in placed.items():
-            doc.addObject('Part::Feature', name).Shape = shape
-        doc.recompute()
-        output.save(doc, OUT / 'cad' / ('assembly.FCStd' if only is None else f'{only}.FCStd'))
+            output.prune(OUT / '3mf', {f'{name}.3mf' for name in parts_built})
+            output.prune(OUT / 'cad', {f'{document}.FCStd'})
     return {
-        'parts': sorted(selected),
+        'parts': sorted(parts_built),
         'assembly': sorted(placed),
-        'mass_g': {name: round(cls.material.mass(shapes_by_name[name].Volume), 2) for name, cls in selected.items()},
+        'mass_g': {name: round(cls.material.mass(shape.Volume), 2) for name, (cls, shape) in parts_built.items()},
     }

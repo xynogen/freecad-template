@@ -7,8 +7,11 @@ from typing import ClassVar, Generic, TypeVar
 
 from helper.cad import Shape
 from helper.dims import ORIGIN, Material, PrintRotation, Rgb, Vec3
+from helper.finish import Feature, finish
 
 In = TypeVar('In')
+
+REQUIRED = ('color', 'rotation', 'material')
 
 
 class Part(ABC, Generic[In]):
@@ -16,16 +19,28 @@ class Part(ABC, Generic[In]):
     color: ClassVar[Rgb]
     rotation: ClassVar[PrintRotation]
     material: ClassVar[Material]
+    # Ordered finishing steps applied to base(); see helper/finish.py.
+    features: ClassVar[tuple[Feature, ...]] = ()
+    # Input used when the part is built on its own (not placed, or BUILD_PART). None means the part needs no input.
+    default_input: ClassVar[object] = None
 
     def __init_subclass__(cls, **kwargs: object) -> None:
         super().__init_subclass__(**kwargs)
-        # The module file name is the part name: parts/socket_screw.py -> out/3mf/socket_screw.3mf.
-        if not inspect.isabstract(cls):
-            cls.name = cls.__module__.rsplit('.', 1)[-1]
+        if inspect.isabstract(cls):
+            return
+        # The module file name is the part name: parts/bracket.py -> out/3mf/bracket.3mf.
+        cls.name = cls.__module__.rsplit('.', 1)[-1]
+        if missing := [attr for attr in REQUIRED if not hasattr(cls, attr)]:
+            raise TypeError(f'part {cls.name} ({cls.__qualname__}) must set {", ".join(missing)}')
+
+    @classmethod
+    def shape(cls, inp: In) -> Shape:
+        """Default: finish(base(), features). Override for parts that need the input or a different build."""
+        return finish(cls.base(), cls.features)
 
     @staticmethod
-    @abstractmethod
-    def shape(inp: In) -> Shape: ...
+    def base() -> Shape:
+        raise NotImplementedError('override base(), or override shape() instead')
 
     @staticmethod
     @abstractmethod
@@ -37,3 +52,9 @@ class Placed(Generic[In]):
     part: type[Part[In]]
     at: Vec3 = ORIGIN
     inp: In | None = None
+    # Distinct name when the same part is placed more than once; defaults to the part name.
+    label: str = ''
+
+    @property
+    def name(self) -> str:
+        return self.label or self.part.name

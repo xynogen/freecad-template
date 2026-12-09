@@ -28,26 +28,19 @@ class Chamfer:
     size: float
 
 
-@dataclass(frozen=True)
-class Cut:
-    tool: Shape
-
-
-Feature = Fillet | Chamfer | Cut
+Feature = Fillet | Chamfer
 
 
 def edges(shape: Shape, where: EdgeSelector) -> list[Edge]:
     return select((e for e in shape.Edges if where.matches(shape, e)), where.name, where.count)
 
 
-def finish(base: Shape, features: Sequence[Feature]) -> Shape:
-    shape = base
+def finish(shape: Shape, features: Sequence[Feature]) -> Shape:
+    """Round and bevel a complete shape. Holes and pockets belong in the shape itself, so edges are selected on the final form."""
     for feature in features:
         match feature:
             case Fillet(where, radius):
                 shape = shape.makeFillet(radius, edges(shape, where))
             case Chamfer(where, size):
                 shape = shape.makeChamfer(size, edges(shape, where))
-            case Cut(tool):
-                shape = shape.cut(tool)
     return shape.removeSplitter()
