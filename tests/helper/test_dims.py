@@ -1,4 +1,4 @@
-"""Run with uv run --no-project tests/helper/test_dims.py."""
+"""Pure Python: `uv run --no-project tests/helper/test_dims.py` (`mise run test`); test-cad runs it too."""
 
 import sys
 from collections.abc import Callable
@@ -10,8 +10,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'lib'))
 from dataclasses import dataclass
 
 from helper.dims import (
+    NO_TURN,
     Assumed,
     Box3,
+    Clear,
     Direction,
     Joint,
     Material,
@@ -19,6 +21,7 @@ from helper.dims import (
     PrintRotation,
     Quantity,
     Span,
+    Turn,
     Vec3,
     align,
     assumptions,
@@ -43,7 +46,7 @@ def describe(q: Quantity) -> str:
             assert_never(q)
 
 
-if __name__ == '__main__':
+def check_dims() -> None:
     a, b = Vec3(1, 2, 3), Vec3(10, 20, 30)
     assert a + b == Vec3(11, 22, 33), 'Vec3 addition is per axis'
     assert a.as_tuple() == (1, 2, 3), 'Vec3.as_tuple keeps x, y, z order'
@@ -52,6 +55,7 @@ if __name__ == '__main__':
         raise AssertionError('Vec3 must be frozen')
     except FrozenInstanceError:
         pass
+    assert -Direction.Z_POS is Direction.Z_NEG, 'negating a Direction flips it'
 
     box = Box3(Span(1, 3), Span(-2, 4), Span(0, 10))
     assert box.min == Vec3(1, -2, 0), 'Box3.min takes each Span.lo'
@@ -99,4 +103,19 @@ if __name__ == '__main__':
     assert pla.mass(1000) == 1.24, '1 cm³ of PLA weighs its density in grams'
     assert rejects(lambda: Material('PLA', Assumed(0, 'bad'))), 'Material must reject zero density'
     assert rejects(lambda: Material('', Measured(1.0))), 'Material must reject an empty name'
+
+    quarter = Turn(Direction.Z_POS, 90)
+    turned = quarter.apply(Vec3(1, 0, 0))
+    assert abs(turned.x) < 1e-9 and abs(turned.y - 1) < 1e-9, 'Turn: +90 about Z takes +X to +Y (right-handed)'
+    assert quarter.direction(Direction.X_POS) is Direction.Y_POS, 'Turn.direction snaps to the turned axis'
+    assert NO_TURN.apply(a) == a, 'NO_TURN leaves a point in place'
+    assert rejects(lambda: Turn(Direction.Z_POS, 45).direction(Direction.X_POS)), 'a 45 degree turn leaves the axes'
+    flip = align(Direction.X_NEG, Direction.X_NEG)
+    assert flip == Turn(Direction.Z_POS, 180), 'a horizontal half turn goes about Z, so the part stays upright'
+    assert flip.direction(Direction.X_NEG) is Direction.X_POS, 'after align the axis faces the target'
+    assert rejects(lambda: Clear(0)), 'Clear must reject a zero gap'
+
+
+if __name__ == '__main__':
+    check_dims()
     print('PASS: dims value types (Vec3, Box3, PrintRotation, Joint, Measured, Assumed, Material, align, assumptions)')

@@ -7,8 +7,7 @@ import Part
 import Sketcher
 
 from helper.cad import Body, Document, DocumentObject, Edge, Feature, Shape, Sketch, V
-from helper.dims import Rgb, Span
-from helper.expect import single_solid
+from helper.dims import Span
 
 Obj = TypeVar('Obj', bound=DocumentObject)
 
@@ -146,14 +145,17 @@ def slot(sk: Sketch, xs: Span, y: float, radius: float) -> None:
 
 
 def check_constrained(sk: Sketch) -> None:
-    assert sk.FullyConstrained, sk.Name + ': sketch not fully constrained'
+    if not sk.FullyConstrained:
+        raise ValueError(f'{sk.Name}: sketch not fully constrained')
 
 
 def _done(owner: Body, obj: Obj, previous: DocumentObject | None) -> Obj:
     owner.Document.recompute()
     if previous and previous != obj:
         previous.Visibility = False
-    single_solid(obj.Name, obj.Shape)
+    solids = len(obj.Shape.Solids)
+    if not obj.Shape.isValid() or solids != 1:
+        raise ValueError(f'{obj.Name}: feature must leave one valid solid, found {solids}')
     return obj
 
 
@@ -194,23 +196,12 @@ def dressup(
     shape = previous.Shape
     picked = pick(shape)
     names = ['Edge%d' % (i + 1) for i, e in enumerate(shape.Edges) if any(e.isSame(p) for p in picked)]
-    assert names, name + ': no edges found'
+    if not names:
+        raise ValueError(f'{name}: no edges found')
     obj = owner.newObject('PartDesign::' + kind, name)
     obj.Base = (previous, names)
     setattr(obj, 'Radius' if kind == 'Fillet' else 'Size', size)
     _done(owner, obj, previous)
-    assert abs(obj.Shape.Volume - shape.Volume) > 1e-3, name + ': changed nothing'
+    if abs(obj.Shape.Volume - shape.Volume) <= 1e-3:
+        raise ValueError(f'{name}: changed nothing (volume {shape.Volume:.4g} mm3)')
     return obj
-
-
-def finish(owner: Body, color: Rgb) -> float:
-    tip = owner.Tip
-    for obj in (owner, tip):
-        obj.ViewObject.ShapeColor = color.as_tuple()
-        obj.Visibility = True
-    for item in owner.Group:
-        if item.TypeId == 'Sketcher::SketchObject':
-            item.Visibility = False
-            check_constrained(cast(Sketch, item))
-    single_solid(owner.Name, tip.Shape)
-    return round(tip.Shape.Volume, 3)

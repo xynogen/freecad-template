@@ -11,6 +11,7 @@ PROJECT = Project(
     root=Path(__file__).resolve().parents[1],
     parts=parts,
     assembly=assemblies.ASSEMBLY,
+    fits=assemblies.FITS,
     bed=C.PRINTER.bed,
     mesh_tolerance=C.MESH_TOLERANCE.value,
 )

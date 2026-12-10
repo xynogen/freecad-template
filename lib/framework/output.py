@@ -44,7 +44,7 @@ def assembly(placed: dict[str, tuple[AnyPlaced, Shape]], bought: dict[str, Shape
     for name, (p, _) in placed.items():
         obj = p.part.add_to(doc, name, p.inp)
         obj.Label = name
-        obj.Placement = App.Placement(vector(p.at), App.Rotation())
+        obj.Placement = App.Placement(vector(p.at), App.Rotation(vector(p.turn.axis), p.turn.degrees))
         if App.GuiUp:
             # A Body shows its Tip; both carry the colour.
             for shown in (obj, getattr(obj, 'Tip', None)):
@@ -72,14 +72,16 @@ def in_print_orientation(shape: Shape, rotation: PrintRotation) -> Shape:
     return printed
 
 
-def three_mf(shape: Shape, path: Path, tolerance: float, rotation: PrintRotation, bed: Box3) -> Box3:
-    """Export `shape` in print orientation as a watertight 3MF meshed to `tolerance` mm. Fails if it exceeds `bed`."""
+def three_mf(shape: Shape, path: Path, tolerance: float, rotation: PrintRotation, bed: Box3) -> int:
+    """Export `shape` in print orientation as a watertight 3MF meshed to `tolerance` mm; return its triangle count.
+    Fails if it exceeds `bed`."""
     printed = in_print_orientation(shape, rotation)
     expect.fits_bed(path.name, printed, bed)
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix('.building.3mf')
     # MeshPart preserves shared fillet boundaries; the default exporter can leave cracks there.
     MeshPart.meshFromShape(Shape=printed, LinearDeflection=tolerance, Relative=False).write(str(temp))
-    expect.watertight(path.name, cast(TriMesh, Mesh.Mesh(str(temp))))
+    mesh = cast(TriMesh, Mesh.Mesh(str(temp)))
+    expect.watertight(path.name, mesh)
     os.replace(temp, path)
-    return bbox(printed)
+    return mesh.CountFacets

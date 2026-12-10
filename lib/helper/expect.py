@@ -1,10 +1,11 @@
 """One named helper per geometry requirement; each asserts once and stops at the first failure."""
 
 from collections.abc import Mapping
+from typing import assert_never
 
 from helper.cad import Shape, TriMesh, vector
-from helper.dims import Box3, Vec3
-from helper.geom import TOL, bbox
+from helper.dims import Box3, Clear, Disjoint, Fit, Inside, Touch, Vec3
+from helper.geom import TOL, bbox, distance
 
 
 def _at(point: Vec3) -> str:
@@ -47,8 +48,31 @@ def disjoint(shapes: Mapping[str, Shape], max_overlap_mm3: float = TOL) -> None:
 
 
 def gap(name: str, a: Shape, b: Shape, at_least: float) -> None:
-    actual = a.distToShape(b)[0]
+    actual = distance(a, b)
     assert actual >= at_least, f'{name}: gap is {actual:.3g} mm, needs at least {at_least:g} mm'
+
+
+def fit(a_name: str, a: Shape, b_name: str, b: Shape, wanted: Fit) -> None:
+    pair = f'{a_name} / {b_name}'
+    match wanted:
+        case Disjoint():
+            clear(a_name, a, {b_name: b})
+        case Touch():
+            clear(a_name, a, {b_name: b})
+            actual = distance(a, b)
+            assert actual < TOL, f'{pair}: must touch, gap is {actual:.3g} mm'
+        case Clear(at_least):
+            gap(pair, a, b, at_least)
+        case Inside():
+            clear(a_name, a, {b_name: b})
+            inner, outer = bbox(a), bbox(b)
+            for axis in 'xyz':
+                i, o = getattr(inner, axis), getattr(outer, axis)
+                assert o.lo - TOL <= i.lo and i.hi <= o.hi + TOL, (
+                    f'{pair}: {a_name} {axis} spans {i.lo:g}..{i.hi:g}, outside {b_name} {o.lo:g}..{o.hi:g}'
+                )
+        case _:
+            assert_never(wanted)
 
 
 def watertight(name: str, mesh: TriMesh) -> None:

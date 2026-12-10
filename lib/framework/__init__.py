@@ -5,13 +5,12 @@
 import inspect
 import typing
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeAlias, TypeVar
 
 from helper import pattern
 from helper.cad import Document, DocumentObject, Shape
-from helper.dims import ORIGIN, Material, PrintRotation, Rgb, Vec3
+from helper.dims import NO_TURN, ORIGIN, Direction, Joint, Material, PrintRotation, Rgb, Turn, Vec3, align
 from helper.finish import Feature
 
 if TYPE_CHECKING:
@@ -54,14 +53,20 @@ class Part(ABC, Generic[In]):
     def add_to(cls, doc: Document, name: str, inp: In) -> DocumentObject:
         """Add the part to `doc` as one tree object named `name`, in its own frame. The caller places and colours it."""
 
-    @staticmethod
+    @classmethod
     @abstractmethod
-    def check(shape: Shape, inp: In) -> None: ...
+    def check(cls, shape: Shape, inp: In) -> None:
+        """Assert the built shape is right. Name messages and ghosts through `cls`, so a copied part checks itself."""
 
     @staticmethod
     def bought(inp: In) -> 'dict[str, Seated]':
         """Bought items (screws, inserts) seated on this part, in its frame; shown as ghosts in the assembly, never printed."""
         return {}
+
+    @classmethod
+    def ghosts(cls, inp: In) -> dict[str, Shape]:
+        """The bought items' shapes, seated, keyed like `bought()`: pass them to clearance checks."""
+        return {label: s.shape for label, s in cls.bought(inp).items()}
 
 
 class Bought(ABC):
@@ -79,31 +84,37 @@ class Bought(ABC):
 
 @dataclass(frozen=True)
 class Seated:
-    """A bought item at a point in a part's frame, as `Placed` is a part in the assembly."""
+    """A bought item at a point in a part's frame, as `Placed` is a part in the assembly.
+    `facing` is where the item's own +Z points (a screw's head side)."""
 
     item: Bought
     at: Vec3 = ORIGIN
+    facing: Direction = Direction.Z_POS
 
     @property
     def shape(self) -> Shape:
-        return pattern.at(self.item.shape(), self.at)
-
-
-def ghosts(seated: Mapping[str, Seated]) -> dict[str, Shape]:
-    return {label: s.shape for label, s in seated.items()}
+        turned = pattern.turned(self.item.shape(), align(Direction.Z_POS, -self.facing))
+        return pattern.at(turned, self.at)
 
 
 @dataclass(frozen=True)
 class Placed(Generic[In]):
+    """A part in the assembly: turned by `turn` about its own origin, then moved to `at`."""
+
     part: type[Part[In]]
     at: Vec3 = ORIGIN
     inp: In | None = None
     # Distinct name when the same part is placed more than once; defaults to the part name.
     label: str = ''
+    turn: Turn = NO_TURN
 
     @property
     def name(self) -> str:
         return self.label or self.part.name
+
+    def place(self, shape: Shape) -> Shape:
+        """A shape in the part's frame, moved into the assembly."""
+        return pattern.at(pattern.turned(shape, self.turn), self.at)
 
 
 # A part or placement whose input type varies per item. `In` is invariant and Python has no 'some In', so Any is the only
@@ -111,4 +122,15 @@ class Placed(Generic[In]):
 AnyPart: TypeAlias = Part[Any]
 AnyPlaced: TypeAlias = Placed[Any]
 
-__all__ = ['AnyPart', 'AnyPlaced', 'Bought', 'In', 'Part', 'Placed', 'Seated', 'ghosts', 'override']
+
+def joined(
+    part: type[Part[In]], mine: Joint, to: AnyPlaced, theirs: Joint, inp: In | None = None, label: str = ''
+) -> Placed[In]:
+    """Place `part` so its joint `mine` sits on joint `theirs` of the placed copy `to`, the two axes facing each other."""
+    # ponytail: the roll about the joint axis is align()'s choice; add a reference axis to Joint when a part needs a set roll.
+    turn = align(mine.axis, to.turn.direction(theirs.axis))
+    meet = to.at + to.turn.apply(theirs.origin)
+    return Placed(part, meet - turn.apply(mine.origin), inp, label, turn)
+
+
+__all__ = ['AnyPart', 'AnyPlaced', 'Bought', 'In', 'Part', 'Placed', 'Seated', 'joined', 'override']

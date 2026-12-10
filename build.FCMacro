@@ -23,8 +23,15 @@ for name, module in list(sys.modules.items()):
 pipeline = importlib.import_module('framework.pipeline')
 project = importlib.import_module('project')
 
+REPORT = ROOT / 'out' / 'report.json'
+REPORT.unlink(missing_ok=True)
 # BUILD_PREVIEW=1: model + checks only, skip outputs. BUILD_PART=<name>: build only that part.
 report = pipeline.build(
     project.PROJECT, outputs=os.environ.get('BUILD_PREVIEW') != '1', only=os.environ.get('BUILD_PART') or None
 )
-print(json.dumps(dataclasses.asdict(report), indent=1))
+REPORT.parent.mkdir(parents=True, exist_ok=True)
+REPORT.write_text(json.dumps(dataclasses.asdict(report), indent=1))
+for part in report.parts:
+    size = ' x '.join(f'{v:g}' for v in part.size_mm)
+    print(f'{part.name}: {size} mm, {part.volume_mm3:g} mm3, {part.mass_g:g} g, {part.triangles} triangles')
+print(f'report: {REPORT.relative_to(ROOT)}')

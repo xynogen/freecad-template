@@ -7,6 +7,7 @@ import shutil
 import traceback
 from pathlib import Path
 
+import FreeCAD as App
 import FreeCADGui as Gui
 from PySide import QtCore
 
@@ -21,7 +22,10 @@ def render() -> None:
     exec(MACRO.read_text(), {'__file__': str(MACRO), '__name__': '__main__'})  # noqa: S102 - local build macro
     shutil.rmtree(OUT, ignore_errors=True)
     OUT.mkdir(parents=True)
-    view = Gui.getDocument('Assembly').ActiveView
+    # Render the saved file, not the live build: the live session leaves the last-built Body tinted green.
+    App.closeDocument('Assembly')
+    saved = App.openDocument(str(ROOT / 'out' / 'cad' / 'assembly.FCStd'))
+    view = Gui.getDocument(saved.Name).ActiveView
     view.setAxisCross(False)
     view.getViewer().setEnabledNaviCube(False)
     for name, command in VIEWS.items():
@@ -34,7 +38,7 @@ def render() -> None:
 def run():
     status = 0
     LOG.parent.mkdir(parents=True, exist_ok=True)
-    with LOG.open('w') as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+    with LOG.open('w', buffering=1) as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
         try:
             render()
         except Exception:  # noqa: BLE001 - report and return a nonzero status

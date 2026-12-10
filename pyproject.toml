@@ -18,7 +18,7 @@ quote-style = "preserve"
 
 [tool.ty.environment]
 python-version = "3.11"
-extra-paths = ["src", "lib"]
+extra-paths = ["src", "lib", "tests"]
 
 # Every rule, including the ones ty leaves off by default (missing-override-decorator, missing-type-argument,
 # unsound-return), is an error.

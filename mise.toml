@@ -6,7 +6,7 @@ FREECAD = "{{ env.FREECAD | default(value='flatpak run --command=FreeCAD org.fre
 
 [tasks.build]
 description = "Build headless: out/cad, out/3mf (BUILD_PART=<name> for one part)"
-run = 'xvfb-run -a -s "-screen 0 1654x931x24" $FREECAD "$PWD/scripts/build_headless.py" >/dev/null 2>&1; s=$?; cat out/build.log; exit $s'
+run = 'scripts/headless.sh scripts/build_headless.py out/build.log'
 
 [tasks.gui]
 description = "Build inside a FreeCAD window (keeps the assembly open)"
@@ -19,7 +19,7 @@ run = '$FREECAD "$PWD/scripts/build_headless.py" --pass --keep-open'
 
 [tasks.render]
 description = "Build + PNG renders (iso/top/front/right) to out/render"
-run = 'xvfb-run -a -s "-screen 0 1654x931x24" $FREECAD "$PWD/scripts/render.py" >/dev/null 2>&1; s=$?; cat out/build.log; exit $s'
+run = 'scripts/headless.sh scripts/render.py out/build.log'
 
 [tasks.triangles]
 description = "Count triangles in the 3MF/OBJ files in out/ (plain Python)"
@@ -31,7 +31,7 @@ run = "uv run --no-project tests/helper/test_dims.py"
 
 [tasks.test-cad]
 description = "Inside FreeCAD: helper self-checks, then build and check every part"
-run = 'xvfb-run -a -s "-screen 0 1654x931x24" $FREECAD "$PWD/tests/test_cad.py" >/dev/null 2>&1; s=$?; cat out/test-cad.log; exit $s'
+run = 'scripts/headless.sh tests/test_cad.py out/test-cad.log'
 
 [tasks.lint]
 description = "ruff check + format check + ty (every rule an error; FreeCAD modules allowed unresolved)"

@@ -6,15 +6,19 @@ import inspect
 import pkgutil
 import sys
 import typing
+from collections.abc import Mapping
 from dataclasses import dataclass, is_dataclass, replace
 from pathlib import Path
 from types import ModuleType
+from typing import TypeAlias
 
-from framework import AnyPart, AnyPlaced, Part, ghosts, output
-from helper import expect, pattern
+from framework import AnyPart, AnyPlaced, Part, output
+from helper import expect
 from helper.cad import Shape
-from helper.dims import Assumed, Box3, Vec3, assumptions
+from helper.dims import Assumed, Box3, Disjoint, Fit, Vec3, assumptions
 from helper.geom import bbox
+
+Fits: TypeAlias = Mapping[tuple[str, str], Fit]
 
 
 @dataclass(frozen=True)
@@ -22,6 +26,8 @@ class Project:
     root: Path
     parts: ModuleType
     assembly: tuple[AnyPlaced, ...]
+    # Fit of each listed pair of placed copies or bought items; every other pair must be Disjoint.
+    fits: Fits
     bed: Box3
     mesh_tolerance: float
 
@@ -64,49 +70,64 @@ def input_for(cls: type[AnyPart], inp: object, where: str) -> object:
     return chosen
 
 
-def built(cls: type[AnyPart], inp: object) -> Shape:
+def built_shape(cls: type[AnyPart], inp: object) -> Shape:
     shape = cls.shape(inp)
     cls.check(shape, inp)
     return shape
 
 
-def shapes(project: Project, only: str | None = None) -> dict[str, tuple[type[AnyPart], Shape]]:
+Built: TypeAlias = dict[str, tuple[type[AnyPart], Shape]]
+
+
+def shapes(project: Project, only: str | None = None) -> Built:
     """Build and check every discovered part on its own (or just `only`), with its default input."""
     catalogue = discover(project.parts)
     if only is not None and only not in catalogue:
         raise ValueError(f'unknown part {only!r}; found {sorted(catalogue)}')
     return {
-        name: (cls, built(cls, input_for(cls, None, 'to be built on its own')))
+        name: (cls, built_shape(cls, input_for(cls, None, 'to be built on its own')))
         for name, cls in catalogue.items()
         if only in (None, name)
     }
 
 
-def placements(assembly: tuple[AnyPlaced, ...], selected: set[str]) -> dict[str, tuple[AnyPlaced, Shape]]:
-    """Build each placed copy with its own input, moved to its position, keyed by its unique name."""
+def placements(assembly: tuple[AnyPlaced, ...], built: Built) -> dict[str, tuple[AnyPlaced, Shape]]:
+    """Each placed copy of a part in `built`, with its own input, moved to its position, keyed by its unique name.
+    A copy with the default input reuses the shape already built and checked."""
     names = [p.name for p in assembly]
     if duplicates := sorted({n for n in names if names.count(n) > 1}):
         raise ValueError(f'ASSEMBLY places {duplicates} more than once: give each copy a distinct label=')
-    cache: dict[tuple[str, object], Shape] = {}
+    cache = {(name, input_for(cls, None, 'to be built on its own')): shape for name, (cls, shape) in built.items()}
     placed: dict[str, tuple[AnyPlaced, Shape]] = {}
     for p in assembly:
-        if p.part.name not in selected:
+        if p.part.name not in built:
             continue
         inp = input_for(p.part, p.inp, f'where ASSEMBLY places {p.name}')
         key = (p.part.name, inp)
         if key not in cache:
-            cache[key] = built(p.part, inp)
-        placed[p.name] = (replace(p, inp=inp), pattern.at(cache[key], p.at))
+            cache[key] = built_shape(p.part, inp)
+        placed[p.name] = (replace(p, inp=inp), p.place(cache[key]))
     return placed
 
 
 def placed_ghosts(placed: dict[str, tuple[AnyPlaced, Shape]]) -> dict[str, Shape]:
     """Each placed copy's bought items, moved with it, keyed '<copy> <label>'."""
     return {
-        f'{name} {label}': pattern.at(shape, p.at)
+        f'{name} {label}': p.place(shape)
         for name, (p, _) in placed.items()
-        for label, shape in ghosts(p.part.bought(input_for(p.part, p.inp, f'where ASSEMBLY places {name}'))).items()
+        for label, shape in p.part.ghosts(p.inp).items()
     }
+
+
+def check_fits(shapes: Mapping[str, Shape], fits: Fits, complete: bool) -> None:
+    """Check every pair against its fit in `fits` (Disjoint when not listed). `complete`: every name in `fits` must exist."""
+    if complete and (unknown := sorted({n for pair in fits for n in pair} - set(shapes))):
+        raise ValueError(f'FITS names {unknown}, which the assembly does not have; it has {sorted(shapes)}')
+    names = list(shapes)
+    for i, a in enumerate(names):
+        for b in names[i + 1 :]:
+            first, second = (b, a) if (b, a) in fits else (a, b)
+            expect.fit(first, shapes[first], second, shapes[second], fits.get((first, second), Disjoint()))
 
 
 @dataclass(frozen=True)
@@ -124,6 +145,7 @@ class PartReport:
     features: tuple[str, ...]
     bought: tuple[str, ...]
     assumed: tuple[str, ...]
+    triangles: int | None
 
 
 @dataclass(frozen=True)
@@ -131,6 +153,7 @@ class PlacedReport:
     name: str
     part: str
     at_mm: tuple[float, float, float]
+    turn: str
 
 
 @dataclass(frozen=True)
@@ -154,7 +177,7 @@ def assumed_in(cls: type[AnyPart]) -> tuple[str, ...]:
     return tuple(found)
 
 
-def part_report(cls: type[AnyPart], shape: Shape, inp: object, root: Path) -> PartReport:
+def part_report(cls: type[AnyPart], shape: Shape, inp: object, root: Path, triangles: int | None) -> PartReport:
     kind = next(base.__name__ for base in cls.__mro__[1:] if base.__module__.startswith('framework.'))
     return PartReport(
         name=cls.name,
@@ -170,27 +193,34 @@ def part_report(cls: type[AnyPart], shape: Shape, inp: object, root: Path) -> Pa
         features=tuple(f'{type(f).__name__} {f.where.name}' for f in cls.features),
         bought=tuple(f'{label}: {s.item.name}' for label, s in cls.bought(inp).items()),
         assumed=assumed_in(cls),
+        triangles=triangles,
     )
 
 
 def build(project: Project, outputs: bool = True, only: str | None = None) -> Report:
     parts_built = shapes(project, only)
-    placed = placements(project.assembly, set(parts_built))
-    expect.disjoint({name: shape for name, (_, shape) in placed.items()})
+    placed = placements(project.assembly, parts_built)
+    ghosts = placed_ghosts(placed)
+    check_fits({name: shape for name, (_, shape) in placed.items()} | ghosts, project.fits, complete=only is None)
 
+    triangles: dict[str, int] = {}
     if outputs:
         out = project.out
         for name, (cls, shape) in parts_built.items():
-            output.three_mf(shape, out / '3mf' / f'{name}.3mf', project.mesh_tolerance, cls.rotation, project.bed)
+            path = out / '3mf' / f'{name}.3mf'
+            triangles[name] = output.three_mf(shape, path, project.mesh_tolerance, cls.rotation, project.bed)
         document = 'assembly' if only is None else only
-        output.assembly(placed, placed_ghosts(placed), out / 'cad' / f'{document}.FCStd')
+        output.assembly(placed, ghosts, out / 'cad' / f'{document}.FCStd')
         if only is None:
             output.prune(out / '3mf', {f'{name}.3mf' for name in parts_built})
             output.prune(out / 'cad', {f'{document}.FCStd'})
     return Report(
         parts=tuple(
-            part_report(cls, shape, input_for(cls, None, 'to be built on its own'), project.root)
-            for cls, shape in parts_built.values()
+            part_report(cls, shape, input_for(cls, None, 'to be built on its own'), project.root, triangles.get(name))
+            for name, (cls, shape) in parts_built.items()
         ),
-        assembly=tuple(PlacedReport(name, p.part.name, rounded(p.at)) for name, (p, _) in placed.items()),
+        assembly=tuple(
+            PlacedReport(name, p.part.name, rounded(p.at), f'{p.turn.degrees:g} deg about {p.turn.axis.name}')
+            for name, (p, _) in placed.items()
+        ),
     )

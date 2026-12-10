@@ -1,5 +1,6 @@
 """Lengths are mm. No FreeCAD import, so these types are tested with plain uv."""
 
+import math
 from dataclasses import dataclass, fields
 from enum import Enum
 from typing import TYPE_CHECKING
@@ -32,6 +33,10 @@ class Direction(Enum):
 
     def __mul__(self, length: float) -> 'Vec3':
         return Vec3(*self.value) * length
+
+    def __neg__(self) -> 'Direction':
+        x, y, z = self.value
+        return Direction((-x, -y, -z))
 
 
 @dataclass(frozen=True)
@@ -171,8 +176,28 @@ OPAQUE = Transparency(0)
 
 @dataclass(frozen=True)
 class Turn:
+    """A turn about `axis` through the origin, right-handed."""
+
     axis: Direction
     degrees: float
+
+    def apply(self, point: Vec3) -> Vec3:
+        k = Vec3(*self.axis.value)
+        c, s = math.cos(math.radians(self.degrees)), math.sin(math.radians(self.degrees))
+        along = k.x * point.x + k.y * point.y + k.z * point.z
+        across = Vec3(k.y * point.z - k.z * point.y, k.z * point.x - k.x * point.z, k.x * point.y - k.y * point.x)
+        return point * c + across * s + k * (along * (1 - c))
+
+    def direction(self, d: Direction) -> Direction:
+        """The turned direction; fails when the turn leaves the X, Y, Z axes (not a multiple of 90 degrees)."""
+        turned = self.apply(Vec3(*d.value)).as_tuple()
+        snapped = tuple(round(c) for c in turned)
+        if any(abs(c - r) > 1e-9 for c, r in zip(turned, snapped, strict=True)):
+            raise ValueError(f'{self.degrees:g} degrees about {self.axis.name} takes {d.name} off the axes')
+        return Direction(snapped)
+
+
+NO_TURN = Turn(Direction.Z_POS, 0)
 
 
 def _dot(a: tuple[int, int, int], b: tuple[int, int, int]) -> int:
@@ -184,15 +209,45 @@ def _cross(a: tuple[int, int, int], b: tuple[int, int, int]) -> tuple[int, int, 
 
 
 def align(mine: Direction, target: Direction) -> Turn:
-    """Turn that makes joint axis `mine` face `target`: afterwards mine == -target. A zero-degree turn means done."""
+    """Turn that makes joint axis `mine` face `target`: afterwards mine == -target. A zero-degree turn means done.
+    A half turn goes about Z when it can, so a part flipped end to end stays upright."""
     have = mine.value
     want = (-target.value[0], -target.value[1], -target.value[2])
     if have == want:
-        return Turn(Direction.Z_POS, 0)
+        return NO_TURN
     if _dot(have, want) == -1:
-        perpendicular = next(d for d in (Direction.X_POS, Direction.Y_POS, Direction.Z_POS) if _dot(d.value, have) == 0)
+        perpendicular = next(d for d in (Direction.Z_POS, Direction.X_POS, Direction.Y_POS) if _dot(d.value, have) == 0)
         return Turn(perpendicular, 180)
     return Turn(Direction(_cross(have, want)), 90)
+
+
+@dataclass(frozen=True)
+class Disjoint:
+    """No shared material; faces may touch. The fit of every pair the fit table does not list."""
+
+
+@dataclass(frozen=True)
+class Touch:
+    """Faces meet with no shared material: a part resting on or bolted to another."""
+
+
+@dataclass(frozen=True)
+class Clear:
+    """At least `gap` mm of air between the two: moving parts, tool and finger access."""
+
+    gap: float
+
+    def __post_init__(self):
+        if not self.gap > 0:
+            raise ValueError(f'Clear needs gap > 0 mm, got {self.gap:g}')
+
+
+@dataclass(frozen=True)
+class Inside:
+    """The first shape sits within the second's bounding box with no shared material: a board in its housing."""
+
+
+Fit = Disjoint | Touch | Clear | Inside
 
 
 def assumptions(spec: 'DataclassInstance') -> tuple[str, ...]:

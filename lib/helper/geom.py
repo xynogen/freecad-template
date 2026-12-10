@@ -125,7 +125,18 @@ def shell(solid: Shape, wall: float, open_faces: Sequence[Face], tol: float = 1e
 
 
 def offset(solid: Shape, distance: float, tol: float = 1e-3) -> Shape:
-    return solid.makeOffsetShape(distance, tol)
+    """Grow (distance > 0) or shrink (< 0) the solid. A shrink that collapses it fails here, with the numbers."""
+    if distance == 0:
+        raise ValueError('offset needs distance != 0')
+    thinnest = min(bbox(solid).size.as_tuple())
+    # ponytail: OCC segfaults on a collapsing shrink; this catches the box case, a thin concave wall can still crash.
+    if -distance >= thinnest / 2:
+        raise ValueError(f'offset {distance:g} mm collapses a solid {thinnest:g} mm thin')
+    moved = solid.makeOffsetShape(distance, tol)
+    grew = not moved.isNull() and moved.Volume > solid.Volume
+    if not moved.isValid() or grew != (distance > 0):
+        raise ValueError(f'offset {distance:g} mm does not fit this solid (volume {solid.Volume:.4g} mm3)')
+    return moved
 
 
 def distance(a: Shape, b: Shape) -> float:
@@ -143,7 +154,7 @@ def diagnose(name: str, shape: Shape) -> None:
 
 @dataclass(frozen=True)
 class FlatEdges:
-    """Edges lying in the horizontal plane at `z`; `width` (X extent) picks one ring among several."""
+    """Edges lying in the horizontal plane at `z`; `width` (X extent of a whole outline) picks one outline among several."""
 
     name: str
     count: int
@@ -152,5 +163,10 @@ class FlatEdges:
 
     def matches(self, shape: Shape, edge: Edge, /) -> bool:
         b = edge.BoundBox
-        flat = abs(b.ZMin - self.z) < TOL and b.ZLength < TOL
-        return flat and (self.width is None or abs(b.XLength - self.width) < TOL)
+        if not (abs(b.ZMin - self.z) < TOL and b.ZLength < TOL):
+            return False
+        if self.width is None:
+            return True
+        flat_faces = plane_faces(shape, Direction.Z_POS, self.z) + plane_faces(shape, Direction.Z_NEG, self.z)
+        outlines = [w for f in flat_faces for w in f.Wires if abs(w.BoundBox.XLength - self.width) < TOL]
+        return any(edge.isSame(e) for w in outlines for e in w.Edges)

@@ -6,13 +6,14 @@ from typing import ClassVar
 
 import config as C
 from component.bought import fasteners
-from framework import Seated, ghosts, override
+from framework import Seated, override
 from framework.body import BodyPart
 from helper import expect
 from helper import partdesign as pd
 from helper.cad import Body, Document, Edge, Shape
-from helper.dims import Assumed, Box3, Material, PrintRotation, Quantity, Rgb, Span, Vec3
+from helper.dims import Assumed, Box3, Direction, Joint, Material, PrintRotation, Quantity, Rgb, Span, Vec3
 from helper.finish import Chamfer, Feature, Fillet
+from helper.geom import TOL
 
 SCREW = fasteners.M4
 
@@ -78,30 +79,30 @@ UPRIGHT_HOLE = Vec3(0, W / 2, T + H / 2)
 REGION = Box3(Span(0, L), Span(0, W), Span(0, T + H))
 
 
+@dataclass(frozen=True)
 class InsideCorner:
     """The edge where the upright meets the base top face."""
 
     name: str = 'inside corner'
     count: int = 1
 
-    @staticmethod
-    def matches(shape: Shape, edge: Edge) -> bool:
+    def matches(self, shape: Shape, edge: Edge, /) -> bool:
         b = edge.BoundBox
-        return abs(b.XMin - U) < 1e-6 and b.XLength < 1e-6 and abs(b.ZMin - T) < 1e-6 and b.ZLength < 1e-6
+        return abs(b.XMin - U) < TOL and b.XLength < TOL and abs(b.ZMin - T) < TOL and b.ZLength < TOL
 
 
+@dataclass(frozen=True)
 class OuterTopEdges:
     """The straight edges along Y on the base's far end and the upright's top: the edges a hand touches."""
 
     name: str = 'outer top edges'
     count: int = 3
 
-    @staticmethod
-    def matches(shape: Shape, edge: Edge) -> bool:
+    def matches(self, shape: Shape, edge: Edge, /) -> bool:
         b = edge.BoundBox
-        along_y = b.XLength < 1e-6 and b.ZLength < 1e-6 and abs(b.YLength - W) < 1e-6
-        base_end = abs(b.XMin - L) < 1e-6 and abs(b.ZMin - T) < 1e-6
-        upright_top = abs(b.ZMin - (T + H)) < 1e-6
+        along_y = b.XLength < TOL and b.ZLength < TOL and abs(b.YLength - W) < TOL
+        base_end = abs(b.XMin - L) < TOL and abs(b.ZMin - T) < TOL
+        upright_top = abs(b.ZMin - (T + H)) < TOL
         return along_y and (base_end or upright_top)
 
 
@@ -109,6 +110,7 @@ class Bracket(BodyPart[None]):
     color: ClassVar[Rgb] = Rgb(0.2, 0.5, 0.8)
     rotation: ClassVar[PrintRotation] = PrintRotation.NONE
     material: ClassVar[Material] = C.PLA
+    back: ClassVar[Joint] = Joint('upright back', Vec3(0, W / 2, T + H / 2), Direction.X_NEG)
 
     @staticmethod
     @override
@@ -137,11 +139,11 @@ class Bracket(BodyPart[None]):
         Chamfer(OuterTopEdges(), ROUND.edge_break.value),
     )
 
-    @staticmethod
+    @classmethod
     @override
-    def check(shape: Shape, inp: None) -> None:
-        expect.single_solid('bracket', shape)
-        expect.extent('bracket', shape, REGION)
+    def check(cls, shape: Shape, inp: None) -> None:
+        expect.single_solid(cls.name, shape)
+        expect.extent(cls.name, shape, REGION)
         floor = T - POCKET.depth
         for i, p in enumerate(HOLES):
             expect.void(f'hole {i} shank', shape, Vec3(p.x, p.y, floor / 2))
@@ -153,7 +155,7 @@ class Bracket(BodyPart[None]):
         expect.void('upright hole', shape, UPRIGHT_HOLE + Vec3(U / 2, 0, 0))
         expect.solid('upright beside hole', shape, UPRIGHT_HOLE + Vec3(U / 2, 0, SCREW.clearance_radius + 0.5))
         expect.solid('inside fillet', shape, Vec3(U + 0.3, W / 2, T + 0.3))
-        expect.clear('bracket', shape, ghosts(Bracket.bought(inp)), max_overlap_mm3=1e-3)
+        expect.clear(cls.name, shape, cls.ghosts(inp), max_overlap_mm3=1e-3)
 
     @staticmethod
     @override

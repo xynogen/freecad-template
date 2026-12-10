@@ -14,3 +14,36 @@ jobs:
       - run: uvx ruff format --check .
       - run: uvx ty check
       - run: uv run --no-project tests/helper/test_dims.py
+
+  # Part checks, the fit table, watertight 3MF and bed fit run only inside FreeCAD.
+  cad:
+    runs-on: ubuntu-latest
+    env:
+      FREECAD_VERSION: '26.3'
+      FREECAD: ${{ github.workspace }}/.freecad/squashfs-root/AppRun
+      MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v2
+      - run: sudo apt-get update && sudo apt-get install -y xvfb libegl1 libgl1 libxkbcommon-x11-0 libxcb-cursor0
+      - uses: actions/cache@v4
+        with:
+          path: .freecad/squashfs-root
+          key: freecad-${{ env.FREECAD_VERSION }}
+      - name: FreeCAD AppImage, extracted (runners have no FUSE)
+        run: |
+          [ -x "$FREECAD" ] && exit 0
+          mkdir -p .freecad && cd .freecad
+          curl -fsSL -o FreeCAD.AppImage \
+            "https://github.com/FreeCAD/FreeCAD/releases/download/$FREECAD_VERSION/FreeCAD_$FREECAD_VERSION-Linux-x86_64.AppImage"
+          chmod +x FreeCAD.AppImage && ./FreeCAD.AppImage --appimage-extract >/dev/null && rm FreeCAD.AppImage
+      - run: mise run test-cad
+      - run: mise run build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cad-out
+          path: |
+            out/*.log
+            out/report.json
+            out/3mf/

@@ -19,7 +19,7 @@ KEEP_OPEN = '--keep-open' in sys.argv
 def run():
     status = 0
     LOG.parent.mkdir(parents=True, exist_ok=True)
-    with LOG.open('w') as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
+    with LOG.open('w', buffering=1) as log, contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
         try:
             exec(MACRO.read_text(), {'__file__': str(MACRO), '__name__': '__main__'})  # noqa: S102 - selected local build macro
         except Exception:  # noqa: BLE001 - report any build failure and return a nonzero process status

@@ -34,13 +34,13 @@ mise run triangles  # triangle count per 3MF in out/
 | `preview` | Model and checks only, no outputs (fast) |
 | `render` | Build, then PNG renders of the assembly (iso, top, front, right) |
 | `test` | `tests/helper/test_dims.py` with plain Python |
-| `test-cad` | `tests/test_cad.py` in FreeCAD: helper self-checks, pipeline contract, every part builds and checks |
+| `test-cad` | Every `check_*` function in every `tests/**/test_*.py`, inside FreeCAD: helpers, pipeline contract, joints and fits, every part builds and checks |
 | `lint` | `ruff check`, `ruff format --check` and `ty check` (the same as CI) |
 | `triangles` | Triangle count per 3MF/OBJ in `out/`, plain Python |
 
 `BUILD_PART=<name> mise run build` builds and checks one part only and writes `out/cad/<name>.FCStd`. An unknown name fails with the list of parts found.
 
-A failed `check()` or test exits non-zero, so the task fails. The FreeCAD GUI binary does not print to the terminal, so the build writes its report and any traceback to `out/build.log` and the task prints it.
+A failed `check()`, fit or test exits non-zero, so the task fails. The FreeCAD GUI binary does not print to the terminal, so `scripts/headless.sh` runs it under xvfb and prints the log it writes (`out/build.log`, `out/test-cad.log`). It stops FreeCAD after `FREECAD_TIMEOUT` seconds (default 600) and says so when FreeCAD dies without a log.
 
 ## Outputs
 
@@ -51,7 +51,8 @@ Outputs follow the parts in `src/parts/`. Adding, renaming or removing a part ne
 | `out/3mf/<part>.3mf` | `build` | One per part, on its own, in print orientation, bed-checked and watertight-checked |
 | `out/cad/assembly.FCStd` | `build` | Every copy listed in `ASSEMBLY`, at its position, coloured from its part class |
 | `out/render/*.png` | `render` | Four views of the assembly, no navigation cube |
-| `out/build.log` | `build`, `render` | The JSON report (parts, placed copies, mass) or the traceback |
+| `out/report.json` | `build`, `render` | The `Report`: per part size, volume, mass, bought items, `Assumed` values, triangle count; per placed copy its position and turn |
+| `out/build.log` | `build`, `render` | One line per part, warnings, or the traceback |
 
 Pass files to count other meshes: `python3 scripts/count_triangles.py part.3mf`.
 
@@ -87,7 +88,7 @@ The complete form comes first: every solid, hole and pocket. A `SolidPart` build
 ```
 src/                 project code (edit this)
   config.py          printer bed, materials, mesh tolerance
-  assemblies.py      ASSEMBLY: which parts sit where
+  assemblies.py      ASSEMBLY: which parts sit where (by joints); FITS: how they fit
   project.py         hands parts, assembly and printer limits to the framework as one Project
   component/bought/  bought items: spec dataclasses (fasteners.M4) and Bought classes (fasteners.Screw)
   parts/             one module per printed part (start from bracket.py)
@@ -104,7 +105,7 @@ lib/                 framework and helpers; never import from src/
     expect.py        named geometry assertions used in check()
 reference/           source sheets for bought-part sizes (ISO 4762 screws)
 scripts/             build runners and output generation, no geometry
-tests/               mirrors src/ and lib/; test_cad.py is the FreeCAD entry point
+tests/               mirrors src/ and lib/; test_cad.py runs every check_* in tests/**/test_*.py
 build.FCMacro        entry point; reloads modules, then calls framework.pipeline.build(project.PROJECT)
 ```
 
@@ -124,13 +125,14 @@ Each helper takes the project's types (`Box3`, `Vec3`, `Direction`, `Span`) and 
 | Loft | `loft(sections, ruled)` | `Part.makeLoft` | needs two sections |
 | Sweep | `sweep(profile, path, frenet)` | `makePipeShell` | typed `Wire` |
 | Shell | `shell(solid, wall, open_faces)` | `makeThickness` | rejects a wall that does not fit, with volume |
-| Offset, distance | `offset`, `distance` | `makeOffsetShape`, `distToShape` | one number instead of a tuple |
+| Offset, distance | `offset`, `distance` | `makeOffsetShape`, `distToShape` | `offset` rejects zero and a shrink that collapses the solid (which hangs FreeCAD); `distance` returns one number, not a tuple |
 | Real extents | `bbox(shape)` | `optimalBoundingBox` | returns `Box3`; ignores spline control points |
 | Shape diagnosis | `diagnose(name, shape)` | `Shape.check(True)` | error names the part |
 | Fillet, chamfer | `Fillet`, `Chamfer`, `finish` (`helper/finish.py`) | `makeFillet`, `makeChamfer` | applied to the complete form; edge count asserted |
-| Edge selection | `FlatEdges(name, count, z, width)` (`helper/geom.py`) | `Edge.BoundBox` | ring edges at a height, optionally by diameter |
+| Edge selection | `FlatEdges(name, count, z, width)` (`helper/geom.py`) | `Edge.BoundBox` | edges at a height, optionally one outline picked by its X width |
 | Arrays and mirror | `linear`, `grid`, `polar`, `holes_at`, `mirrored` (`helper/pattern.py`) | `translated`, `rotate`, `mirror` | plain shapes to fuse or cut once |
-| Sketch profiles | `polygon`, `rounded_rect`, `slot` (`helper/partdesign.py`) | `Sketcher.Constraint` | fully constrained; `check_constrained` names the sketch |
+| Sketch profiles | `polygon`, `rounded_rect`, `slot`, `block` (`helper/partdesign.py`) | `Sketcher.Constraint` | fully constrained; `check_constrained` names the sketch |
+| Fits | `expect.fit(a, shape_a, b, shape_b, fit)` | `common`, `distToShape` | one `Fit` (`Disjoint`, `Touch`, `Clear(gap)`, `Inside`) per pair |
 | Checks | `expect.*` (`helper/expect.py`) | `isInside`, `common`, `distToShape`, mesh checks | message names the point, axis or overlap |
 | 3MF export | `output.three_mf` | `MeshPart`, `Mesh` | print orientation, bed fit (`config.PRINTER`), watertight check |
 
@@ -142,7 +144,7 @@ Before you write a new helper, check what FreeCAD already has (`AGENTS.md`). Add
 2. Describe dimensions in frozen dataclasses; validate in `__post_init__`. Take bought-part sizes from `src/component/bought/`, sourced from `reference/`.
 3. Pick the part kind: `BodyPart` (tune it in the GUI; build the form in `form()`) or `SolidPart` (fixed; build it in `base()`). Make the complete form there: solids, holes, pockets. List fillets and chamfers in `features`; they are applied last. Return bought items from `bought()` as `Seated` items.
 4. Verify with `check()`, using `helper/expect.py`. Pair each present feature with an absent-space check.
-5. Run `mise run build`: the part is found on its own. Use `BUILD_PART=<name> mise run build` for that part only. Add it to `ASSEMBLY` in `src/assemblies.py` to place it in the assembly.
+5. Run `mise run build`: the part is found on its own. Use `BUILD_PART=<name> mise run build` for that part only. To place it, declare its `Joint`s, add it to `ASSEMBLY` in `src/assemblies.py` with `joined()`, and list any fit other than `Disjoint` in `FITS`.
 
 ## Example part
 
@@ -153,7 +155,7 @@ Before you write a new helper, check what FreeCAD already has (`AGENTS.md`). Add
 - `features` applied after: an inside-corner fillet and edge-break chamfers
 - a `check()` that pairs each feature with the space around it, and checks that each screw ghost (`Seated` in `bought()`) sits in its counterbore without touching the bracket
 
-`assemblies.py` places the bracket once.
+`assemblies.py` places two brackets back to back: the left one is `joined()` to the right one at the `back` joint of each upright, which turns it half a turn about Z. `FITS` says the uprights `Touch`; every other pair, the screw ghosts included, must be `Disjoint`.
 
 ## Conventions
 
@@ -165,7 +167,7 @@ The rules live in [`AGENTS.md`](AGENTS.md) and apply to people and coding agents
 
 ## Not in the template yet
 
-Add these with the first multi-part assembly: the `Fit` table, a `Report` dataclass, joint-based placement, an output layer for colour and visibility, and generic insert and counterbore helpers.
+Add these when a project needs them: generic insert and counterbore helpers, and a reference axis on `Joint` for parts whose roll about the joint axis matters.
 
 Technical drawing sheets (views, hidden lines, dimensions, title block) are in progress and kept out of the template until they are reliable.
 

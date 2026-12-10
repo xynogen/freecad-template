@@ -3,12 +3,16 @@
 from collections.abc import Sequence
 
 from helper.cad import Shape, vector
-from helper.dims import ORIGIN, Direction, Vec3
+from helper.dims import ORIGIN, Direction, Turn, Vec3
 from helper.geom import hole
 
 
 def at(shape: Shape, offset: Vec3) -> Shape:
     return shape.translated(vector(offset))
+
+
+def turned(shape: Shape, turn: Turn, about: Vec3 = ORIGIN) -> Shape:
+    return shape.rotated(vector(about), vector(turn.axis), turn.degrees)
 
 
 def linear(shape: Shape, step: Vec3, count: int) -> list[Shape]:
