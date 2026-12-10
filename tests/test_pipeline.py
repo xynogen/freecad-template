@@ -9,10 +9,13 @@ from typing import ClassVar
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'src'), str(ROOT / 'lib')]
 
+import FreeCAD as App
+
 import assemblies
 import config as C
 import pipeline
-from component import Part, Placed
+from component import Placed
+from component.solid import SolidPart
 from helper.cad import Shape
 from helper.dims import Box3, Material, PrintRotation, Rgb, Span, Vec3
 from helper.geom import box
@@ -32,7 +35,7 @@ class Size:
     side: float
 
 
-class Sized(Part[Size]):
+class Sized(SolidPart[Size]):
     color: ClassVar[Rgb] = Rgb(1, 0, 0)
     rotation: ClassVar[PrintRotation] = PrintRotation.NONE
     material: ClassVar[Material] = C.PLA
@@ -48,7 +51,7 @@ class Sized(Part[Size]):
 
 def check_contract() -> None:
     def missing_material():
-        class NoMaterial(Part[None]):
+        class NoMaterial(SolidPart[None]):
             color: ClassVar[Rgb] = Rgb(1, 0, 0)
             rotation: ClassVar[PrintRotation] = PrintRotation.NONE
 
@@ -59,6 +62,16 @@ def check_contract() -> None:
     assert pipeline.needs_input(Sized), 'Part[Size] needs an input'
     raises(lambda: pipeline.input_for(Sized, None, 'here'), 'needs an input here')
     assert pipeline.input_for(Sized, Size(2), 'here') == Size(2), 'an explicit input is used'
+    doc = App.newDocument('AddTo')
+    try:
+        obj = Sized.add_to(doc, 'cube', Size(2))
+        assert abs(obj.Shape.Volume - 8) < 1e-6, 'SolidPart.add_to holds the built shape'
+    finally:
+        App.closeDocument(doc.Name)
+    report = pipeline.part_report(Sized, Sized.shape(Size(2)), Size(2))
+    assert report.kind == 'SolidPart', f'report names the part kind, got {report.kind}'
+    assert report.size_mm == (2, 2, 2), f'report size comes from the shape, got {report.size_mm}'
+    assert report.source == 'tests/test_pipeline.py', f'report names the source file, got {report.source}'
 
     original = assemblies.ASSEMBLY
     try:

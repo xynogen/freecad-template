@@ -1,13 +1,14 @@
-"""Part API: a printed part is a class with typed inputs, pure geometry and a pure check."""
+"""Part API: a printed part is a class with typed inputs, pure geometry and a pure check.
+`Part` is the contract the pipeline and output layer use; subclass `solid.SolidPart` or `body.BodyPart`, not `Part`."""
 
 import inspect
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import ClassVar, Generic, TypeVar
 
-from helper.cad import Shape
+from helper.cad import Document, DocumentObject, Shape
 from helper.dims import ORIGIN, Material, PrintRotation, Rgb, Vec3
-from helper.finish import Feature, finish
+from helper.finish import Feature
 
 In = TypeVar('In')
 
@@ -19,7 +20,7 @@ class Part(ABC, Generic[In]):
     color: ClassVar[Rgb]
     rotation: ClassVar[PrintRotation]
     material: ClassVar[Material]
-    # Ordered finishing steps applied to base(); see helper/finish.py.
+    # Ordered fillets and chamfers applied to the complete form; see helper/finish.py.
     features: ClassVar[tuple[Feature, ...]] = ()
     # Input used when the part is built on its own (not placed, or BUILD_PART). None means the part needs no input.
     default_input: ClassVar[object] = None
@@ -34,13 +35,14 @@ class Part(ABC, Generic[In]):
             raise TypeError(f'part {cls.name} ({cls.__qualname__}) must set {", ".join(missing)}')
 
     @classmethod
+    @abstractmethod
     def shape(cls, inp: In) -> Shape:
-        """Default: finish(base(), features). Override for parts that need the input or a different build."""
-        return finish(cls.base(), cls.features)
+        """The finished part in its own frame, for checks and print export."""
 
-    @staticmethod
-    def base() -> Shape:
-        raise NotImplementedError('override base(), or override shape() instead')
+    @classmethod
+    @abstractmethod
+    def add_to(cls, doc: Document, name: str, inp: In) -> DocumentObject:
+        """Add the part to `doc` as one tree object named `name`, in its own frame. The caller places and colours it."""
 
     @staticmethod
     @abstractmethod

@@ -3,7 +3,9 @@
 import importlib
 import inspect
 import pkgutil
+import sys
 import typing
+from dataclasses import dataclass, is_dataclass, replace
 from pathlib import Path
 
 import assemblies
@@ -13,8 +15,11 @@ import parts
 from component import Part, Placed
 from helper import expect, pattern
 from helper.cad import Shape
+from helper.dims import Assumed, Vec3, assumptions
+from helper.geom import bbox
 
-OUT = Path(__file__).resolve().parents[1] / 'out'
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / 'out'
 
 
 def discover() -> dict[str, type[Part]]:
@@ -38,7 +43,7 @@ def discover() -> dict[str, type[Part]]:
 def needs_input(cls: type[Part]) -> bool:
     """True when the part subclasses Part[In] with an In other than None."""
     for base in getattr(cls, '__orig_bases__', ()):
-        if typing.get_origin(base) is Part:
+        if isinstance(origin := typing.get_origin(base), type) and issubclass(origin, Part):
             (arg,) = typing.get_args(base)
             return arg is not None and arg is not type(None)
     return False
@@ -83,7 +88,7 @@ def placements(selected: set[str]) -> dict[str, tuple[Placed, Shape]]:
         key = (p.part.name, inp)
         if key not in cache:
             cache[key] = built(p.part, inp)
-        placed[p.name] = (p, pattern.at(cache[key], p.at))
+        placed[p.name] = (replace(p, inp=inp), pattern.at(cache[key], p.at))
     return placed
 
 
@@ -96,7 +101,71 @@ def ghosts(placed: dict[str, tuple[Placed, Shape]]) -> dict[str, Shape]:
     }
 
 
-def build(outputs: bool = True, only: str | None = None) -> dict[str, object]:
+@dataclass(frozen=True)
+class PartReport:
+    name: str
+    kind: str
+    source: str
+    material: str
+    color: tuple[float, float, float]
+    print_rotation: str
+    size_mm: tuple[float, float, float]
+    print_size_mm: tuple[float, float, float]
+    volume_mm3: float
+    mass_g: float
+    features: tuple[str, ...]
+    bought: tuple[str, ...]
+    assumed: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class PlacedReport:
+    name: str
+    part: str
+    at_mm: tuple[float, float, float]
+
+
+@dataclass(frozen=True)
+class Report:
+    parts: tuple[PartReport, ...]
+    assembly: tuple[PlacedReport, ...]
+
+
+def rounded(v: Vec3) -> tuple[float, float, float]:
+    return (round(v.x, 3), round(v.y, 3), round(v.z, 3))
+
+
+def assumed_in(cls: type[Part]) -> tuple[str, ...]:
+    """Every `Assumed` value in the part's module, as 'NAME.field: reason' (or 'NAME: reason' for a loose constant)."""
+    found: list[str] = []
+    for var, value in vars(sys.modules[cls.__module__]).items():
+        if isinstance(value, Assumed):
+            found.append(f'{var}: {value.reason}')
+        elif is_dataclass(value) and not isinstance(value, type):
+            found += [f'{var}.{entry}' for entry in assumptions(value)]
+    return tuple(found)
+
+
+def part_report(cls: type[Part], shape: Shape, inp: object) -> PartReport:
+    kind = next(base.__name__ for base in cls.__mro__[1:] if base.__module__.startswith('component.'))
+    return PartReport(
+        name=cls.name,
+        kind=kind,
+        source=str(Path(inspect.getfile(cls)).relative_to(ROOT)),
+        material=cls.material.name,
+        color=cls.color.as_tuple(),
+        print_rotation=cls.rotation.name,
+        size_mm=rounded(bbox(shape).size),
+        print_size_mm=rounded(bbox(output.in_print_orientation(shape, cls.rotation)).size),
+        volume_mm3=round(shape.Volume, 3),
+        mass_g=round(cls.material.mass(shape.Volume), 2),
+        features=tuple(f'{type(f).__name__} {f.where.name}' for f in cls.features),
+        bought=tuple(cls.bought(inp)),
+        assumed=assumed_in(cls),
+    )
+
+
+def build(outputs: bool = True, only: str | None = None) -> Report:
     parts_built = shapes(only)
     placed = placements(set(parts_built))
     expect.disjoint({name: shape for name, (_, shape) in placed.items()})
@@ -109,8 +178,10 @@ def build(outputs: bool = True, only: str | None = None) -> dict[str, object]:
         if only is None:
             output.prune(OUT / '3mf', {f'{name}.3mf' for name in parts_built})
             output.prune(OUT / 'cad', {f'{document}.FCStd'})
-    return {
-        'parts': sorted(parts_built),
-        'assembly': sorted(placed),
-        'mass_g': {name: round(cls.material.mass(shape.Volume), 2) for name, (cls, shape) in parts_built.items()},
-    }
+    return Report(
+        parts=tuple(
+            part_report(cls, shape, input_for(cls, None, 'to be built on its own'))
+            for cls, shape in parts_built.values()
+        ),
+        assembly=tuple(PlacedReport(name, p.part.name, rounded(p.at)) for name, (p, _) in placed.items()),
+    )

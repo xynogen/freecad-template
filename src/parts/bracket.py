@@ -1,17 +1,17 @@
-"""Reference part: printed L bracket fastened with ISO 4762 M4 screws (component/bought/fasteners).
+"""Reference part: printed L bracket fastened with ISO 4762 M4 screws (component/bought/fasteners), modelled as a PartDesign Body.
 Base: two counterbored holes, screw heads sit below the top face. Upright: one clearance hole. Copy this file for a new part."""
 
 from dataclasses import dataclass
 from typing import ClassVar
 
 import config as C
-from component import Part
+from component.body import BodyPart
 from component.bought import fasteners
 from helper import expect, pattern
-from helper.cad import Shape
-from helper.dims import Assumed, Box3, Direction, Material, PrintRotation, Quantity, Rgb, Span, Vec3
+from helper import partdesign as pd
+from helper.cad import Body, Document, Shape
+from helper.dims import Assumed, Box3, Material, PrintRotation, Quantity, Rgb, Span, Vec3
 from helper.finish import Chamfer, Feature, Fillet
-from helper.geom import box, hole
 
 SCREW = fasteners.M4
 
@@ -77,18 +77,6 @@ UPRIGHT_HOLE = Vec3(0, W / 2, T + H / 2)
 REGION = Box3(Span(0, L), Span(0, W), Span(0, T + H))
 
 
-def through(at: Vec3) -> Shape:
-    return hole(SCREW.clearance_radius, T + 2, Vec3(at.x, at.y, -1), Direction.Z_POS)
-
-
-def counterbore(at: Vec3) -> Shape:
-    return hole(POCKET.radius, POCKET.depth + 1, Vec3(at.x, at.y, T - POCKET.depth), Direction.Z_POS)
-
-
-def upright_hole() -> Shape:
-    return hole(SCREW.clearance_radius, U + 2, Vec3(-1, UPRIGHT_HOLE.y, UPRIGHT_HOLE.z), Direction.X_POS)
-
-
 class InsideCorner:
     """The edge where the upright meets the base top face."""
 
@@ -116,18 +104,31 @@ class OuterTopEdges:
         return along_y and (base_end or upright_top)
 
 
-class Bracket(Part[None]):
+class Bracket(BodyPart[None]):
     color: ClassVar[Rgb] = Rgb(0.2, 0.5, 0.8)
     rotation: ClassVar[PrintRotation] = PrintRotation.NONE
     material: ClassVar[Material] = C.PLA
 
     @staticmethod
-    def base() -> Shape:
-        """The complete form: plates, then every hole and pocket. Rounding comes after, in `features`."""
-        plate = box(Box3(Span(0, L), Span(0, W), Span(0, T)))
-        solid = plate.fuse(box(Box3(Span(0, U), Span(0, W), Span(0, T + H)))).removeSplitter()
-        holes = [upright_hole(), *(through(p) for p in HOLES), *(counterbore(p) for p in HOLES)]
-        return solid.cut(holes).removeSplitter()
+    def form(doc: Document, inp: None) -> Body:
+        owner = pd.body(doc, 'Body', 'bracket')
+        base = pd.sketch(owner, 'BaseSketch', 0)
+        pd.rectangle(base, Span(0, L), Span(0, W))
+        pd.feature(owner, base, 'Pad', 'Base', T, Refine=True)
+        upright = pd.sketch(owner, 'UprightSketch', T)
+        pd.rectangle(upright, Span(0, U), Span(0, W))
+        pd.feature(owner, upright, 'Pad', 'Upright', H, Refine=True)
+        shanks = pd.sketch(owner, 'ShankSketch', T)
+        counterbores = pd.sketch(owner, 'CounterboreSketch', T)
+        for p in HOLES:
+            pd.circle(shanks, (p.x, p.y), SCREW.clearance_radius)
+            pd.circle(counterbores, (p.x, p.y), POCKET.radius)
+        pd.feature(owner, shanks, 'Pocket', 'Shanks', T, Type='ThroughAll', Refine=True)
+        pd.feature(owner, counterbores, 'Pocket', 'Counterbores', POCKET.depth, Refine=True)
+        upright_hole = pd.sketch_yz(owner, 'UprightHoleSketch', U)
+        pd.circle(upright_hole, (UPRIGHT_HOLE.y, UPRIGHT_HOLE.z), SCREW.clearance_radius)
+        pd.feature(owner, upright_hole, 'Pocket', 'UprightHole', U, Type='ThroughAll', Refine=True)
+        return owner
 
     features: ClassVar[tuple[Feature, ...]] = (
         Fillet(InsideCorner(), ROUND.inside.value),

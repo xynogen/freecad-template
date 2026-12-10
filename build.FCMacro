@@ -1,6 +1,7 @@
 """Build every part: run in FreeCAD (Macro > Macros...) or via `mise run build`.
 Project code in src/, the helper library in lib/, outputs in out/."""
 
+import dataclasses
 import importlib
 import json
 import os
@@ -23,4 +24,4 @@ pipeline = importlib.import_module('pipeline')
 
 # BUILD_PREVIEW=1: model + checks only, skip outputs. BUILD_PART=<name>: build only that part.
 report = pipeline.build(outputs=os.environ.get('BUILD_PREVIEW') != '1', only=os.environ.get('BUILD_PART') or None)
-print(json.dumps(report, indent=1))
+print(json.dumps(dataclasses.asdict(report), indent=1))

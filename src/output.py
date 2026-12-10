@@ -3,20 +3,18 @@ Outputs are regenerated on every build; each file is written to a temp name firs
 
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
 import FreeCAD as App
 import Mesh
 import MeshPart
 
 import config as C
+from component import Placed
 from helper import expect
 from helper.cad import Document, Shape, TriMesh, vector
 from helper.dims import ORIGIN, Box3, PrintRotation, Rgb, Transparency
 from helper.geom import bbox
-
-if TYPE_CHECKING:
-    from component import Placed
 
 ASSEMBLY_DOC = 'Assembly'
 BOUGHT_COLOR = Rgb(0.6, 0.6, 0.6)
@@ -39,16 +37,20 @@ def save(doc: Document, path: Path) -> None:
 
 
 def assembly(placed: 'dict[str, tuple[Placed, Shape]]', bought: dict[str, Shape], path: Path) -> Document:
-    """One Part::Feature per placed copy, coloured from its part class, plus grey see-through bought parts.
-    Replaces an earlier run's document."""
+    """One tree object per placed copy (the part decides which, via `add_to`), coloured from its part class,
+    plus grey see-through bought parts. Replaces an earlier run's document."""
     if ASSEMBLY_DOC in App.listDocuments():
         App.closeDocument(ASSEMBLY_DOC)
     doc = cast(Document, App.newDocument(ASSEMBLY_DOC))
-    for name, (p, shape) in placed.items():
-        obj = doc.addObject('Part::Feature', name)
-        obj.Shape = shape
+    for name, (p, _) in placed.items():
+        obj = p.part.add_to(doc, name, p.inp)
+        obj.Label = name
+        obj.Placement = App.Placement(vector(p.at), App.Rotation())
         if App.GuiUp:
-            obj.ViewObject.ShapeColor = p.part.color.as_tuple()
+            # A Body shows its Tip; both carry the colour.
+            for shown in (obj, getattr(obj, 'Tip', None)):
+                if shown is not None:
+                    shown.ViewObject.ShapeColor = p.part.color.as_tuple()
     for label, shape in bought.items():
         obj = doc.addObject('Part::Feature', 'bought')
         obj.Label = label

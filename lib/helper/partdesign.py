@@ -2,6 +2,7 @@ import math
 from collections.abc import Callable, Sequence
 from typing import Literal, TypeVar, cast
 
+import FreeCAD as App
 import Part
 import Sketcher
 
@@ -23,6 +24,13 @@ def sketch(owner: Body, name: str, z: float) -> Sketch:
     obj = cast(Sketch, owner.Document.addObject('Sketcher::SketchObject', name))
     owner.addObject(obj)
     obj.Placement.Base.z = z
+    return obj
+
+
+def sketch_yz(owner: Body, name: str, x: float) -> Sketch:
+    """A sketch on the YZ plane at `x`: sketch X is world Y, sketch Y is world Z, normal +X."""
+    obj = sketch(owner, name, 0)
+    obj.Placement = App.Placement(V(x, 0, 0), App.Rotation(0.5, 0.5, 0.5, 0.5))
     return obj
 
 

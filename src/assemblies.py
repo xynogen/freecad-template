@@ -5,7 +5,4 @@ from component import Placed
 from helper.dims import Vec3
 from parts.bracket import Bracket
 
-ASSEMBLY: tuple[Placed, ...] = (
-    Placed(Bracket, Vec3(0, 0, 0), label='bracket_left'),
-    Placed(Bracket, Vec3(0, 30, 0), label='bracket_right'),
-)
+ASSEMBLY: tuple[Placed, ...] = (Placed(Bracket, Vec3(0, 0, 0)),)

@@ -125,6 +125,7 @@ class DocumentObject(Protocol):
     Document: 'Document'
     ViewObject: ViewObject
     Shape: Shape
+    Placement: Placement
 
 
 class TriMesh(Protocol):
@@ -139,6 +140,7 @@ class TriMesh(Protocol):
 
 
 class Document(Protocol):
+    Name: str
     FileName: str
 
     def saveAs(self, path: str, /) -> None: ...
@@ -147,7 +149,6 @@ class Document(Protocol):
 
 
 class Sketch(DocumentObject, Protocol):
-    Placement: Placement
     FullyConstrained: bool
 
     def addGeometry(self, geometry: object, construction: bool) -> int: ...
