@@ -77,23 +77,24 @@ How one part is built:
 
 ```mermaid
 flowchart LR
-    A["base()<br/>complete form"] --> B["finish()<br/>fillets, chamfers"] --> C["check()"] --> D["3MF"]
+    A["base() or form()<br/>complete form"] --> B["features<br/>fillets, chamfers"] --> C["check()"] --> D["3MF"]
 ```
 
-`base()` makes the complete form: every solid, hole and pocket. `features` lists the fillets and chamfers, which `finish()` applies to that form, so edge selectors see the final edges. `check()` must pass before the 3MF is written.
+The complete form comes first: every solid, hole and pocket. A `SolidPart` builds it in `base()` from shape operations; a `BodyPart` builds it in `form()` as a PartDesign Body, which the FCStd keeps as an editable tree. `features` lists the fillets and chamfers applied to that form, so edge selectors see the final edges. `check()` must pass before the 3MF is written.
 
 ## Layout
 
 ```
-src/
-  config.py          printer bed, materials, mesh tolerance (edit this)
-  assemblies.py      ASSEMBLY: which parts sit where (edit this)
-  pipeline.py        discover parts, build, check, write outputs (framework)
-  output.py          save FCStd with colours, export watertight 3MF, prune stale files
-  component/         Part[In] base class, Placed; bought/ for bought-part sizes and ghost shapes (edit bought/)
-  parts/             one module per printed part (edit this; start from bracket.py)
-lib/
-  helper/            the helper library; never imports from src/
+src/                 project code (edit this)
+  config.py          printer bed, materials, mesh tolerance
+  assemblies.py      ASSEMBLY: which parts sit where
+  project.py         hands parts, assembly and printer limits to the framework as one Project
+  component/bought/  bought items: spec dataclasses (fasteners.M4) and Bought classes (fasteners.Screw)
+  parts/             one module per printed part (start from bracket.py)
+lib/                 framework and helpers; never import from src/
+  framework/         Part, Placed, Bought, Seated; solid.py (SolidPart), body.py (BodyPart),
+                     pipeline.py (discover, build, check, Report), output.py (FCStd, 3MF)
+  helper/            the helper library
     cad.py           Protocols for the FreeCAD API this project uses
     dims.py          plain value types: Vec3, Box3, Span, Direction, Joint, Measured, Assumed, ...
     geom.py          typed shape helpers: box, hole, hexagon, extrude, revolve, loft, sweep, shell, bbox, ...
@@ -104,12 +105,12 @@ lib/
 reference/           source sheets for bought-part sizes (ISO 4762 screws)
 scripts/             build runners and output generation, no geometry
 tests/               mirrors src/ and lib/; test_cad.py is the FreeCAD entry point
-build.FCMacro        entry point; reloads modules, then calls pipeline.build()
+build.FCMacro        entry point; reloads modules, then calls framework.pipeline.build(project.PROJECT)
 ```
 
 A part's name is its module file name (`parts/bracket.py` gives `bracket`), so keep one `Part` class per module. To place a part twice, give each `Placed` a distinct `label=`.
 
-`src/` is flat and imported by absolute name (`from helper.geom import box`).
+`src/` and `lib/` are flat and imported by absolute name (`from helper.geom import box`, `from framework.body import BodyPart`).
 
 ## Helpers over FreeCAD operations
 
@@ -139,7 +140,7 @@ Before you write a new helper, check what FreeCAD already has (`AGENTS.md`). Add
 
 1. Copy `src/parts/bracket.py` to `src/parts/<name>.py`.
 2. Describe dimensions in frozen dataclasses; validate in `__post_init__`. Take bought-part sizes from `src/component/bought/`, sourced from `reference/`.
-3. Make the complete form in `base()`: solids, holes, pockets. List fillets and chamfers in `features`; they are applied last.
+3. Pick the part kind: `BodyPart` (tune it in the GUI; build the form in `form()`) or `SolidPart` (fixed; build it in `base()`). Make the complete form there: solids, holes, pockets. List fillets and chamfers in `features`; they are applied last. Return bought items from `bought()` as `Seated` items.
 4. Verify with `check()`, using `helper/expect.py`. Pair each present feature with an absent-space check.
 5. Run `mise run build`: the part is found on its own. Use `BUILD_PART=<name> mise run build` for that part only. Add it to `ASSEMBLY` in `src/assemblies.py` to place it in the assembly.
 
@@ -147,12 +148,12 @@ Before you write a new helper, check what FreeCAD already has (`AGENTS.md`). Add
 
 `src/parts/bracket.py` is a printed L bracket fastened with ISO 4762 M4 screws. It shows:
 
-- bought-part sizes from `fasteners.M4` (`component/bought/fasteners.py`), copied from `reference/ISO_4762_Socket_Head_Cap_Screws_ref.txt` and tagged `Assumed` with their source
-- `base()` as the complete form: two plates, two counterbored M4 holes in the base, one clearance hole in the upright
+- bought-part sizes from `fasteners.M4` (`component/bought/fasteners.py`), copied from `reference/ISO_4762_Socket_Head_Cap_Screws_ref.txt` and tagged `Assumed` with their source; the screw itself is a `fasteners.Screw(M4, length)`, a `Bought` with a `name` (`M4x10`) and a ghost `shape()`
+- `form()` as the complete form, a PartDesign Body: two pads, two counterbored M4 holes in the base, one clearance hole in the upright
 - `features` applied after: an inside-corner fillet and edge-break chamfers
-- a `check()` that pairs each feature with the space around it, and checks that the bought screw ghost (`fasteners.shape`) sits in each counterbore without touching the bracket
+- a `check()` that pairs each feature with the space around it, and checks that each screw ghost (`Seated` in `bought()`) sits in its counterbore without touching the bracket
 
-`assemblies.py` places the bracket twice, as `bracket_left` and `bracket_right`.
+`assemblies.py` places the bracket once.
 
 ## Conventions
 

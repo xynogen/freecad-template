@@ -10,7 +10,7 @@ from dataclasses import dataclass, is_dataclass, replace
 from pathlib import Path
 from types import ModuleType
 
-from framework import AnyPart, AnyPlaced, Part, output
+from framework import AnyPart, AnyPlaced, Part, ghosts, output
 from helper import expect, pattern
 from helper.cad import Shape
 from helper.dims import Assumed, Box3, Vec3, assumptions
@@ -100,12 +100,12 @@ def placements(assembly: tuple[AnyPlaced, ...], selected: set[str]) -> dict[str,
     return placed
 
 
-def ghosts(placed: dict[str, tuple[AnyPlaced, Shape]]) -> dict[str, Shape]:
-    """Each placed copy's bought parts, moved with it, keyed '<copy> <bought part>'."""
+def placed_ghosts(placed: dict[str, tuple[AnyPlaced, Shape]]) -> dict[str, Shape]:
+    """Each placed copy's bought items, moved with it, keyed '<copy> <label>'."""
     return {
-        f'{name} {item}': pattern.at(shape, p.at)
+        f'{name} {label}': pattern.at(shape, p.at)
         for name, (p, _) in placed.items()
-        for item, shape in p.part.bought(input_for(p.part, p.inp, f'where ASSEMBLY places {name}')).items()
+        for label, shape in ghosts(p.part.bought(input_for(p.part, p.inp, f'where ASSEMBLY places {name}'))).items()
     }
 
 
@@ -168,7 +168,7 @@ def part_report(cls: type[AnyPart], shape: Shape, inp: object, root: Path) -> Pa
         volume_mm3=round(shape.Volume, 3),
         mass_g=round(cls.material.mass(shape.Volume), 2),
         features=tuple(f'{type(f).__name__} {f.where.name}' for f in cls.features),
-        bought=tuple(cls.bought(inp)),
+        bought=tuple(f'{label}: {s.item.name}' for label, s in cls.bought(inp).items()),
         assumed=assumed_in(cls),
     )
 
@@ -183,7 +183,7 @@ def build(project: Project, outputs: bool = True, only: str | None = None) -> Re
         for name, (cls, shape) in parts_built.items():
             output.three_mf(shape, out / '3mf' / f'{name}.3mf', project.mesh_tolerance, cls.rotation, project.bed)
         document = 'assembly' if only is None else only
-        output.assembly(placed, ghosts(placed), out / 'cad' / f'{document}.FCStd')
+        output.assembly(placed, placed_ghosts(placed), out / 'cad' / f'{document}.FCStd')
         if only is None:
             output.prune(out / '3mf', {f'{name}.3mf' for name in parts_built})
             output.prune(out / 'cad', {f'{document}.FCStd'})

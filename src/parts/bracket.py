@@ -6,9 +6,9 @@ from typing import ClassVar
 
 import config as C
 from component.bought import fasteners
-from framework import override
+from framework import Seated, ghosts, override
 from framework.body import BodyPart
-from helper import expect, pattern
+from helper import expect
 from helper import partdesign as pd
 from helper.cad import Body, Document, Edge, Shape
 from helper.dims import Assumed, Box3, Material, PrintRotation, Quantity, Rgb, Span, Vec3
@@ -153,14 +153,11 @@ class Bracket(BodyPart[None]):
         expect.void('upright hole', shape, UPRIGHT_HOLE + Vec3(U / 2, 0, 0))
         expect.solid('upright beside hole', shape, UPRIGHT_HOLE + Vec3(U / 2, 0, SCREW.clearance_radius + 0.5))
         expect.solid('inside fillet', shape, Vec3(U + 0.3, W / 2, T + 0.3))
-        expect.clear('bracket', shape, Bracket.bought(inp), max_overlap_mm3=1e-3)
+        expect.clear('bracket', shape, ghosts(Bracket.bought(inp)), max_overlap_mm3=1e-3)
 
     @staticmethod
     @override
-    def bought(inp: None) -> dict[str, Shape]:
-        return {f'screw {i}': screw_at(p) for i, p in enumerate(HOLES)}
-
-
-def screw_at(p: Vec3) -> Shape:
-    """Bought screw seated in the counterbore: head top at the pocket top minus the recess."""
-    return pattern.at(fasteners.shape(SCREW, SCREW_LENGTH.value), Vec3(p.x, p.y, T - POCKET.depth))
+    def bought(inp: None) -> dict[str, Seated]:
+        # Head sits on the counterbore floor, so its top is `recess` below the face.
+        screw = fasteners.Screw(SCREW, SCREW_LENGTH)
+        return {f'screw {i}': Seated(screw, Vec3(p.x, p.y, T - POCKET.depth)) for i, p in enumerate(HOLES)}

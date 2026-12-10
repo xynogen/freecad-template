@@ -1,13 +1,15 @@
-"""Part API: a printed part is a class with typed inputs, pure geometry and a pure check.
+"""Part API: a printed part is a class with typed inputs, pure geometry and a pure check; a bought item is a `Bought`.
 `Part` is the contract the pipeline and output layer use; subclass `framework.solid.SolidPart` or
 `framework.body.BodyPart`, not `Part`. The framework never imports project code from src/."""
 
 import inspect
 import typing
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeAlias, TypeVar
 
+from helper import pattern
 from helper.cad import Document, DocumentObject, Shape
 from helper.dims import ORIGIN, Material, PrintRotation, Rgb, Vec3
 from helper.finish import Feature
@@ -57,9 +59,38 @@ class Part(ABC, Generic[In]):
     def check(shape: Shape, inp: In) -> None: ...
 
     @staticmethod
-    def bought(inp: In) -> dict[str, Shape]:
-        """Bought parts (screws, inserts) seated on this part, in its frame; shown as ghosts in the assembly, never printed."""
+    def bought(inp: In) -> 'dict[str, Seated]':
+        """Bought items (screws, inserts) seated on this part, in its frame; shown as ghosts in the assembly, never printed."""
         return {}
+
+
+class Bought(ABC):
+    """A bought item (screw, insert, bearing): a standard size, never printed, never edited in the GUI."""
+
+    @property
+    @abstractmethod
+    def name(self) -> str:
+        """Catalogue name, for example 'M4x10'."""
+
+    @abstractmethod
+    def shape(self) -> Shape:
+        """Ghost solid in the item's own frame, for clearance checks and the assembly."""
+
+
+@dataclass(frozen=True)
+class Seated:
+    """A bought item at a point in a part's frame, as `Placed` is a part in the assembly."""
+
+    item: Bought
+    at: Vec3 = ORIGIN
+
+    @property
+    def shape(self) -> Shape:
+        return pattern.at(self.item.shape(), self.at)
+
+
+def ghosts(seated: Mapping[str, Seated]) -> dict[str, Shape]:
+    return {label: s.shape for label, s in seated.items()}
 
 
 @dataclass(frozen=True)
@@ -80,4 +111,4 @@ class Placed(Generic[In]):
 AnyPart: TypeAlias = Part[Any]
 AnyPlaced: TypeAlias = Placed[Any]
 
-__all__ = ['AnyPart', 'AnyPlaced', 'In', 'Part', 'Placed', 'override']
+__all__ = ['AnyPart', 'AnyPlaced', 'Bought', 'In', 'Part', 'Placed', 'Seated', 'ghosts', 'override']

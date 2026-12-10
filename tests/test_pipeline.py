@@ -15,7 +15,7 @@ import FreeCAD as App
 
 import config as C
 import project
-from framework import Placed, override, pipeline
+from framework import Bought, Placed, Seated, ghosts, override, pipeline
 from framework.solid import SolidPart
 from helper import expect
 from helper.cad import Shape
@@ -53,7 +53,21 @@ class Sized(SolidPart[Size]):
         assert abs(shape.Volume - inp.side**3) < 1e-6, 'cube volume'
 
 
+class Pin(Bought):
+    @property
+    @override
+    def name(self) -> str:
+        return 'pin'
+
+    @override
+    def shape(self) -> Shape:
+        return box(Box3(Span(0, 1), Span(0, 1), Span(0, 1)))
+
+
 def check_contract() -> None:
+    seated = ghosts({'pin': Seated(Pin(), Vec3(5, 0, 0))})
+    assert abs(seated['pin'].BoundBox.XMin - 5) < 1e-6, 'Seated moves the bought item to its point'
+
     def missing_material() -> type:
         class NoMaterial(SolidPart[None]):
             color: ClassVar[Rgb] = Rgb(1, 0, 0)
