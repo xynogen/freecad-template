@@ -10,7 +10,7 @@ from dataclasses import dataclass, is_dataclass, replace
 from pathlib import Path
 from types import ModuleType
 
-from framework import Part, Placed, output
+from framework import AnyPart, AnyPlaced, Part, output
 from helper import expect, pattern
 from helper.cad import Shape
 from helper.dims import Assumed, Box3, Vec3, assumptions
@@ -21,7 +21,7 @@ from helper.geom import bbox
 class Project:
     root: Path
     parts: ModuleType
-    assembly: tuple[Placed, ...]
+    assembly: tuple[AnyPlaced, ...]
     bed: Box3
     mesh_tolerance: float
 
@@ -30,9 +30,9 @@ class Project:
         return self.root / 'out'
 
 
-def discover(package: ModuleType) -> dict[str, type[Part]]:
+def discover(package: ModuleType) -> dict[str, type[AnyPart]]:
     """Every concrete Part subclass defined in a module of `package`, keyed by its name."""
-    found: dict[str, type[Part]] = {}
+    found: dict[str, type[AnyPart]] = {}
     for module_info in pkgutil.iter_modules(package.__path__):
         module = importlib.import_module(f'{package.__name__}.{module_info.name}')
         for cls in vars(module).values():
@@ -48,7 +48,7 @@ def discover(package: ModuleType) -> dict[str, type[Part]]:
     return found
 
 
-def needs_input(cls: type[Part]) -> bool:
+def needs_input(cls: type[AnyPart]) -> bool:
     """True when the part subclasses Part[In] with an In other than None."""
     for base in getattr(cls, '__orig_bases__', ()):
         if isinstance(origin := typing.get_origin(base), type) and issubclass(origin, Part):
@@ -57,20 +57,20 @@ def needs_input(cls: type[Part]) -> bool:
     return False
 
 
-def input_for(cls: type[Part], inp: object, where: str) -> object:
+def input_for(cls: type[AnyPart], inp: object, where: str) -> object:
     chosen = cls.default_input if inp is None else inp
     if chosen is None and needs_input(cls):
         raise ValueError(f'part {cls.name} needs an input {where}: set {cls.__qualname__}.default_input or pass inp=')
     return chosen
 
 
-def built(cls: type[Part], inp: object) -> Shape:
+def built(cls: type[AnyPart], inp: object) -> Shape:
     shape = cls.shape(inp)
     cls.check(shape, inp)
     return shape
 
 
-def shapes(project: Project, only: str | None = None) -> dict[str, tuple[type[Part], Shape]]:
+def shapes(project: Project, only: str | None = None) -> dict[str, tuple[type[AnyPart], Shape]]:
     """Build and check every discovered part on its own (or just `only`), with its default input."""
     catalogue = discover(project.parts)
     if only is not None and only not in catalogue:
@@ -82,13 +82,13 @@ def shapes(project: Project, only: str | None = None) -> dict[str, tuple[type[Pa
     }
 
 
-def placements(assembly: tuple[Placed, ...], selected: set[str]) -> dict[str, tuple[Placed, Shape]]:
+def placements(assembly: tuple[AnyPlaced, ...], selected: set[str]) -> dict[str, tuple[AnyPlaced, Shape]]:
     """Build each placed copy with its own input, moved to its position, keyed by its unique name."""
     names = [p.name for p in assembly]
     if duplicates := sorted({n for n in names if names.count(n) > 1}):
         raise ValueError(f'ASSEMBLY places {duplicates} more than once: give each copy a distinct label=')
     cache: dict[tuple[str, object], Shape] = {}
-    placed: dict[str, tuple[Placed, Shape]] = {}
+    placed: dict[str, tuple[AnyPlaced, Shape]] = {}
     for p in assembly:
         if p.part.name not in selected:
             continue
@@ -100,7 +100,7 @@ def placements(assembly: tuple[Placed, ...], selected: set[str]) -> dict[str, tu
     return placed
 
 
-def ghosts(placed: dict[str, tuple[Placed, Shape]]) -> dict[str, Shape]:
+def ghosts(placed: dict[str, tuple[AnyPlaced, Shape]]) -> dict[str, Shape]:
     """Each placed copy's bought parts, moved with it, keyed '<copy> <bought part>'."""
     return {
         f'{name} {item}': pattern.at(shape, p.at)
@@ -143,7 +143,7 @@ def rounded(v: Vec3) -> tuple[float, float, float]:
     return (round(v.x, 3), round(v.y, 3), round(v.z, 3))
 
 
-def assumed_in(cls: type[Part]) -> tuple[str, ...]:
+def assumed_in(cls: type[AnyPart]) -> tuple[str, ...]:
     """Every `Assumed` value in the part's module, as 'NAME.field: reason' (or 'NAME: reason' for a loose constant)."""
     found: list[str] = []
     for var, value in vars(sys.modules[cls.__module__]).items():
@@ -154,7 +154,7 @@ def assumed_in(cls: type[Part]) -> tuple[str, ...]:
     return tuple(found)
 
 
-def part_report(cls: type[Part], shape: Shape, inp: object, root: Path) -> PartReport:
+def part_report(cls: type[AnyPart], shape: Shape, inp: object, root: Path) -> PartReport:
     kind = next(base.__name__ for base in cls.__mro__[1:] if base.__module__.startswith('framework.'))
     return PartReport(
         name=cls.name,

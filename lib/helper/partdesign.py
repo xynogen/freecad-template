@@ -84,7 +84,7 @@ def _arc(sk: Sketch, cx: float, cy: float, radius: float, start_deg: float, end_
     return sk.addGeometry(Part.ArcOfCircle(circle_, math.radians(start_deg), math.radians(end_deg)), False)
 
 
-def _tangent_loop(sk: Sketch, ids: Sequence[int]) -> list[object]:
+def _tangent_loop(ids: Sequence[int]) -> list[object]:
     n = len(ids)
     return [Sketcher.Constraint('Tangent', ids[i], 2, ids[(i + 1) % n], 1) for i in range(n)]
 
@@ -94,7 +94,10 @@ def rounded_rect(sk: Sketch, xs: Span, ys: Span, radius: float) -> None:
     if not 0 < 2 * radius < min(width, length):
         raise ValueError(f'rounded_rect radius {radius:g} must be under half the shorter side {min(width, length):g}')
     x, y, x1, y1 = xs.lo, ys.lo, xs.hi, ys.hi
-    line = lambda a, b: sk.addGeometry(Part.LineSegment(V(*a, 0), V(*b, 0)), False)
+
+    def line(a: tuple[float, float], b: tuple[float, float]) -> int:
+        return sk.addGeometry(Part.LineSegment(V(*a, 0), V(*b, 0)), False)
+
     bottom = line((x + radius, y), (x1 - radius, y))
     corner_br = _arc(sk, x1 - radius, y + radius, radius, -90, 0)
     right = line((x1, y + radius), (x1, y1 - radius))
@@ -104,7 +107,7 @@ def rounded_rect(sk: Sketch, xs: Span, ys: Span, radius: float) -> None:
     left = line((x, y1 - radius), (x, y + radius))
     corner_bl = _arc(sk, x + radius, y + radius, radius, 180, 270)
     ring = [bottom, corner_br, right, corner_tr, top, corner_tl, left, corner_bl]
-    sk.addConstraint(_tangent_loop(sk, ring))
+    sk.addConstraint(_tangent_loop(ring))
     sk.addConstraint(
         [
             Sketcher.Constraint('Horizontal', bottom),
@@ -129,7 +132,7 @@ def slot(sk: Sketch, xs: Span, y: float, radius: float) -> None:
     cap_right = _arc(sk, x1, y, radius, -90, 90)
     top = sk.addGeometry(Part.LineSegment(V(x1, y + radius, 0), V(x0, y + radius, 0)), False)
     cap_left = _arc(sk, x0, y, radius, 90, 270)
-    sk.addConstraint(_tangent_loop(sk, [bottom, cap_right, top, cap_left]))
+    sk.addConstraint(_tangent_loop([bottom, cap_right, top, cap_left]))
     sk.addConstraint(
         [
             Sketcher.Constraint('Horizontal', bottom),

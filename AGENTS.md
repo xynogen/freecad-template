@@ -47,7 +47,7 @@ Every output is generated from the parts that the build finds; adding a part nee
 
 # Python tooling
 
-- Use Astral `uv` for standalone Python scripts and dependency management, `ruff` for linting and formatting, and `ty` for type checking. Use `mise run lint` for the existing project checks.
+- Use Astral `uv` for standalone Python scripts and dependency management, `ruff` for linting and formatting, and `ty` for type checking, with every ty rule set to error (`[tool.ty.rules] all = "error"`). Use `mise run lint` for the project checks; do not add a second type checker.
 - Run FreeCAD macros and scripts that import FreeCAD inside FreeCAD’s bundled Python, not with `uv run`. Keep system Python for scripts that depend on system GTK/Cairo bindings.
 - Before you write a helper, check what FreeCAD already has: probe `dir(module)` in the installed FreeCAD's own Python (`Part.Shape`, `PartDesign`, `Draft`, `Assembly`, `Measure`, `Mesh`), and read `freecad-stubs` offline as a reference. Call the FreeCAD function directly unless a helper adds something: a project type (`Box3`, `Vec3`, `Direction`), input validation, or an error that names the numbers. Run it once on a small shape before you rely on it.
 - Type FreeCAD calls through the Protocols in `lib/helper/cad.py`. Declare there only the FreeCAD API this project uses, and annotate shapes, vectors and placements with those Protocols. Do not depend on `freecad-stubs`: it is unmaintained and diverges from runtime behaviour. Switch to official FreeCAD stubs once FreeCAD ships them, and delete the matching Protocols in the same change.
@@ -61,7 +61,7 @@ Every output is generated from the parts that the build finds; adding a part nee
 
 # Types
 
-- Annotate every public function, method and dataclass field. Do not use `Any` in a public signature.
+- Annotate every public function, method and dataclass field. Do not use `Any` in a public signature; the only exception is `framework.AnyPart` / `AnyPlaced` for collections of parts with different inputs. Mark every overriding method `@override` (import it from `framework`, which works on Python 3.11). Wrap an untyped FreeCAD return in `cast()` to the `helper.cad` Protocol.
 - Keep FreeCAD types at the boundary. Use plain value types inside the model: `Vec3`, `Span`, `Box3`, `Direction`, `PrintRotation`, `Rgb`, `Transparency` from `lib/helper/dims.py`. Convert to `App.Vector` or `App.Placement` only where FreeCAD is called.
 - Pass a region as `Box3`, not six loose floats. Pass a direction as `Direction`, not a vector literal.
 - Tag every physical input as `Measured(value, tol)` or `Assumed(value, reason)`. Do not mark an unmeasured value only in a comment; reports list `Assumed` values from the data.

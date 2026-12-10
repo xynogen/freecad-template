@@ -1,17 +1,17 @@
 """A part modelled as a PartDesign Body, so the assembly document keeps its editable feature tree."""
 
-from abc import abstractmethod
+from abc import ABC, abstractmethod
 from typing import cast
 
 import FreeCAD as App
 
-from framework import In, Part
+from framework import In, Part, override
 from helper import partdesign as pd
 from helper.cad import Body, Document, DocumentObject, Shape, Sketch
 from helper.finish import Chamfer, Fillet, edges
 
 
-class BodyPart(Part[In]):
+class BodyPart(Part[In], ABC):
     @staticmethod
     @abstractmethod
     def form(doc: Document, inp: In) -> Body:
@@ -33,6 +33,7 @@ class BodyPart(Part[In]):
         return owner
 
     @classmethod
+    @override
     def shape(cls, inp: In) -> Shape:
         doc = cast(Document, App.newDocument(f'scratch_{cls.name}'))
         try:
@@ -41,5 +42,6 @@ class BodyPart(Part[In]):
             App.closeDocument(doc.Name)
 
     @classmethod
+    @override
     def add_to(cls, doc: Document, name: str, inp: In) -> DocumentObject:
         return cls.body(doc, inp)

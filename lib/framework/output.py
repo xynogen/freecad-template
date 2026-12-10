@@ -9,7 +9,7 @@ import FreeCAD as App
 import Mesh
 import MeshPart
 
-from framework import Placed
+from framework import AnyPlaced
 from helper import expect
 from helper.cad import Document, Shape, TriMesh, vector
 from helper.dims import ORIGIN, Box3, PrintRotation, Rgb, Transparency
@@ -35,7 +35,7 @@ def save(doc: Document, path: Path) -> None:
     doc.FileName = str(path)
 
 
-def assembly(placed: 'dict[str, tuple[Placed, Shape]]', bought: dict[str, Shape], path: Path) -> Document:
+def assembly(placed: dict[str, tuple[AnyPlaced, Shape]], bought: dict[str, Shape], path: Path) -> Document:
     """One tree object per placed copy (the part decides which, via `add_to`), coloured from its part class,
     plus grey see-through bought parts. Replaces an earlier run's document."""
     if ASSEMBLY_DOC in App.listDocuments():

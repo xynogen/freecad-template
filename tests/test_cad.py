@@ -5,6 +5,7 @@ import contextlib
 import os
 import sys
 import traceback
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,13 +18,14 @@ import FreeCAD as App
 
 from helper import expect, pattern
 from helper import partdesign as pd
+from helper.cad import Shape, Sketch
 from helper.dims import Box3, Direction, Span, Vec3
 from helper.geom import bbox, box, disc, hole, rect, rounded_box
 
 VOL = 1e-3
 
 
-def fused(shapes):
+def fused(shapes: list[Shape]) -> Shape:
     first, *rest = shapes
     return first.fuse(rest) if rest else first
 
@@ -46,7 +48,7 @@ def check_patterns():
         raise AssertionError('pattern must reject a zero count')
 
 
-def raises(make, fragment):
+def raises(make: Callable[[], object], fragment: str) -> None:
     try:
         make()
     except (ValueError, AssertionError) as error:
@@ -84,7 +86,7 @@ def check_helpers():
     raises(lambda: expect.solid('cube', cube, Vec3(9, 9, 9)), 'expected material at (9, 9, 9)')
 
 
-def pad_volume(draw, height=3.0):
+def pad_volume(draw: Callable[[Sketch], None], height: float = 3.0) -> float:
     doc = App.newDocument('SketchCheck')
     owner = pd.body(doc, 'Body', 'Body')
     sk = pd.sketch(owner, 'Sk', 0)

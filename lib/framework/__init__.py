@@ -3,13 +3,20 @@
 `framework.body.BodyPart`, not `Part`. The framework never imports project code from src/."""
 
 import inspect
+import typing
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import ClassVar, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, ClassVar, Generic, TypeAlias, TypeVar
 
 from helper.cad import Document, DocumentObject, Shape
 from helper.dims import ORIGIN, Material, PrintRotation, Rgb, Vec3
 from helper.finish import Feature
+
+if TYPE_CHECKING:
+    from typing_extensions import override
+else:
+    # typing.override is 3.12+; FreeCAD 1.1 can ship 3.11, where the marker is only for the type checker.
+    override = getattr(typing, 'override', lambda method: method)
 
 In = TypeVar('In')
 
@@ -66,3 +73,11 @@ class Placed(Generic[In]):
     @property
     def name(self) -> str:
         return self.label or self.part.name
+
+
+# A part or placement whose input type varies per item. `In` is invariant and Python has no 'some In', so Any is the only
+# honest type for a mixed collection; keep it behind these two names.
+AnyPart: TypeAlias = Part[Any]
+AnyPlaced: TypeAlias = Placed[Any]
+
+__all__ = ['AnyPart', 'AnyPlaced', 'In', 'Part', 'Placed', 'override']

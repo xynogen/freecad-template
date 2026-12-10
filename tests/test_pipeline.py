@@ -9,18 +9,21 @@ from typing import ClassVar
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / 'src'), str(ROOT / 'lib')]
 
+from collections.abc import Callable
+
 import FreeCAD as App
 
 import config as C
 import project
-from framework import Placed, pipeline
+from framework import Placed, override, pipeline
 from framework.solid import SolidPart
+from helper import expect
 from helper.cad import Shape
 from helper.dims import Box3, Material, PrintRotation, Rgb, Span, Vec3
 from helper.geom import box
 
 
-def raises(make, fragment: str) -> None:
+def raises(make: Callable[[], object], fragment: str) -> None:
     try:
         make()
     except (ValueError, TypeError, AssertionError) as error:
@@ -40,22 +43,27 @@ class Sized(SolidPart[Size]):
     material: ClassVar[Material] = C.PLA
 
     @classmethod
+    @override
     def shape(cls, inp: Size) -> Shape:
         return box(Box3(Span(0, inp.side), Span(0, inp.side), Span(0, inp.side)))
 
     @staticmethod
+    @override
     def check(shape: Shape, inp: Size) -> None:
         assert abs(shape.Volume - inp.side**3) < 1e-6, 'cube volume'
 
 
 def check_contract() -> None:
-    def missing_material():
+    def missing_material() -> type:
         class NoMaterial(SolidPart[None]):
             color: ClassVar[Rgb] = Rgb(1, 0, 0)
             rotation: ClassVar[PrintRotation] = PrintRotation.NONE
 
             @staticmethod
+            @override
             def check(shape: Shape, inp: None) -> None: ...
+
+        return NoMaterial
 
     raises(missing_material, 'must set material')
     assert pipeline.needs_input(Sized), 'Part[Size] needs an input'
@@ -78,12 +86,12 @@ def check_contract() -> None:
     labelled = (Placed(first.part, Vec3(0, 0, 0), label='a'), Placed(first.part, Vec3(0, 0, 0), label='b'))
     placed = pipeline.placements(labelled, {first.part.name})
     assert sorted(placed) == ['a', 'b'], 'labelled copies are both placed'
-    raises(lambda: pipeline.expect.disjoint({n: s for n, (_, s) in placed.items()}), 'a overlaps b')
+    raises(lambda: expect.disjoint({n: s for n, (_, s) in placed.items()}), 'a overlaps b')
 
 
 def check_every_part() -> list[str]:
     built = pipeline.shapes(project.PROJECT)
     assert built, 'src/parts/ has at least one part'
     placed = pipeline.placements(project.PROJECT.assembly, set(built))
-    pipeline.expect.disjoint({name: shape for name, (_, shape) in placed.items()})
+    expect.disjoint({name: shape for name, (_, shape) in placed.items()})
     return sorted(built)

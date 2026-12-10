@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from typing import Protocol, cast, overload
+from typing import Protocol, TypeAlias, cast, overload
 
 import FreeCAD as App
 
@@ -36,6 +36,10 @@ class BoundBox(Protocol):
     ZLength: float
 
 
+# Shape.BoundBox (the attribute) hides this class name inside Shape; method annotations there use the alias.
+Extents: TypeAlias = BoundBox
+
+
 class Placement(Protocol):
     Base: Vector
 
@@ -68,7 +72,7 @@ class Shape(Protocol):
     @overload
     def makeChamfer(self, size_1: float, size_2: float, edges: Sequence['Edge']) -> 'Shape': ...
     def copy(self) -> 'Shape': ...
-    def optimalBoundingBox(self, use_tolerance: bool, use_mesh: bool, /) -> BoundBox: ...
+    def optimalBoundingBox(self, use_tolerance: bool, use_mesh: bool, /) -> Extents: ...
     def mirror(self, base: Vector, normal: Vector) -> 'Shape': ...
     def isSame(self, other: 'Shape') -> bool: ...
     def translate(self, offset: Vector) -> 'Shape': ...

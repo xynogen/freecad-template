@@ -34,5 +34,5 @@ description = "Inside FreeCAD: helper self-checks, then build and check every pa
 run = 'xvfb-run -a -s "-screen 0 1654x931x24" $FREECAD "$PWD/tests/test_cad.py" >/dev/null 2>&1; s=$?; cat out/test-cad.log; exit $s'
 
 [tasks.lint]
-description = "ruff check + format check + ty (FreeCAD modules allowed unresolved)"
+description = "ruff check + format check + ty (every rule an error; FreeCAD modules allowed unresolved)"
 run = "uvx ruff check . && uvx ruff format --check . && uvx ty check"

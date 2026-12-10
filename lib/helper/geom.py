@@ -1,7 +1,7 @@
 import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import TypeVar
+from typing import TypeVar, cast
 
 import Part
 
@@ -24,7 +24,7 @@ def select(items: Iterable[Item], what: str, count: int | None = None) -> list[I
 
 
 def box(region: Box3) -> Shape:
-    return Part.makeBox(*region.size.as_tuple(), vector(region.min))
+    return cast(Shape, Part.makeBox(*region.size.as_tuple(), vector(region.min)))
 
 
 def bbox(shape: Shape) -> Box3:
@@ -35,13 +35,13 @@ def bbox(shape: Shape) -> Box3:
 
 def rect(x: Span, y: Span, z: float = 0) -> Face:
     corners = [Vec3(x.lo, y.lo, z), Vec3(x.hi, y.lo, z), Vec3(x.hi, y.hi, z), Vec3(x.lo, y.hi, z)]
-    return Part.Face(Part.makePolygon([vector(c) for c in (*corners, corners[0])]))
+    return cast(Face, Part.Face(Part.makePolygon([vector(c) for c in (*corners, corners[0])])))
 
 
 def disc(center: Vec3, radius: float) -> Face:
     if radius <= 0:
         raise ValueError(f'disc needs radius > 0, got {radius:g}')
-    return Part.Face(Part.Wire(Part.makeCircle(radius, vector(center))))
+    return cast(Face, Part.Face(Part.Wire(Part.makeCircle(radius, vector(center)))))
 
 
 def hexagon(center: Vec3, across_flats: float) -> Face:
@@ -52,13 +52,13 @@ def hexagon(center: Vec3, across_flats: float) -> Face:
         Vec3(center.x + r * math.cos(math.pi / 3 * i), center.y + r * math.sin(math.pi / 3 * i), center.z)
         for i in range(6)
     ]
-    return Part.Face(Part.makePolygon([vector(c) for c in (*corners, corners[0])]))
+    return cast(Face, Part.Face(Part.makePolygon([vector(c) for c in (*corners, corners[0])])))
 
 
 def hole(radius: float, depth: float, at: Vec3, direction: Direction) -> Shape:
     if radius <= 0 or depth <= 0:
         raise ValueError(f'hole needs radius and depth > 0, got {radius:g}, {depth:g}')
-    return Part.makeCylinder(radius, depth, vector(at), vector(direction))
+    return cast(Shape, Part.makeCylinder(radius, depth, vector(at), vector(direction)))
 
 
 def rounded_box(region: Box3, radius: float, axis: Direction = Direction.Z_POS) -> Shape:
@@ -105,7 +105,7 @@ def revolve(face: Face, axis: Direction, degrees: float = 360, about: Vec3 = ORI
 def loft(sections: Sequence[Wire], ruled: bool = False) -> Shape:
     if len(sections) < 2:
         raise ValueError(f'loft needs at least 2 sections, got {len(sections)}')
-    return Part.makeLoft(list(sections), True, ruled)
+    return cast(Shape, Part.makeLoft(list(sections), True, ruled))
 
 
 def sweep(profile: Wire, path: Wire, frenet: bool = False) -> Shape:

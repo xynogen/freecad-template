@@ -6,10 +6,11 @@ from typing import ClassVar
 
 import config as C
 from component.bought import fasteners
+from framework import override
 from framework.body import BodyPart
 from helper import expect, pattern
 from helper import partdesign as pd
-from helper.cad import Body, Document, Shape
+from helper.cad import Body, Document, Edge, Shape
 from helper.dims import Assumed, Box3, Material, PrintRotation, Quantity, Rgb, Span, Vec3
 from helper.finish import Chamfer, Feature, Fillet
 
@@ -80,11 +81,11 @@ REGION = Box3(Span(0, L), Span(0, W), Span(0, T + H))
 class InsideCorner:
     """The edge where the upright meets the base top face."""
 
-    name = 'inside corner'
-    count = 1
+    name: str = 'inside corner'
+    count: int = 1
 
     @staticmethod
-    def matches(shape: Shape, edge) -> bool:
+    def matches(shape: Shape, edge: Edge) -> bool:
         b = edge.BoundBox
         return abs(b.XMin - U) < 1e-6 and b.XLength < 1e-6 and abs(b.ZMin - T) < 1e-6 and b.ZLength < 1e-6
 
@@ -92,11 +93,11 @@ class InsideCorner:
 class OuterTopEdges:
     """The straight edges along Y on the base's far end and the upright's top: the edges a hand touches."""
 
-    name = 'outer top edges'
-    count = 3
+    name: str = 'outer top edges'
+    count: int = 3
 
     @staticmethod
-    def matches(shape: Shape, edge) -> bool:
+    def matches(shape: Shape, edge: Edge) -> bool:
         b = edge.BoundBox
         along_y = b.XLength < 1e-6 and b.ZLength < 1e-6 and abs(b.YLength - W) < 1e-6
         base_end = abs(b.XMin - L) < 1e-6 and abs(b.ZMin - T) < 1e-6
@@ -110,6 +111,7 @@ class Bracket(BodyPart[None]):
     material: ClassVar[Material] = C.PLA
 
     @staticmethod
+    @override
     def form(doc: Document, inp: None) -> Body:
         owner = pd.body(doc, 'Body', 'bracket')
         base = pd.sketch(owner, 'BaseSketch', 0)
@@ -136,6 +138,7 @@ class Bracket(BodyPart[None]):
     )
 
     @staticmethod
+    @override
     def check(shape: Shape, inp: None) -> None:
         expect.single_solid('bracket', shape)
         expect.extent('bracket', shape, REGION)
@@ -153,6 +156,7 @@ class Bracket(BodyPart[None]):
         expect.clear('bracket', shape, Bracket.bought(inp), max_overlap_mm3=1e-3)
 
     @staticmethod
+    @override
     def bought(inp: None) -> dict[str, Shape]:
         return {f'screw {i}': screw_at(p) for i, p in enumerate(HOLES)}
 

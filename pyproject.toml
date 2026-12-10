@@ -20,6 +20,11 @@ quote-style = "preserve"
 python-version = "3.11"
 extra-paths = ["src", "lib"]
 
+# Every rule, including the ones ty leaves off by default (missing-override-decorator, missing-type-argument,
+# unsound-return), is an error.
+[tool.ty.rules]
+all = "error"
+
 [tool.ty.analysis]
 # Provided by FreeCAD's bundled Python / system GTK at run time, not installable here.
 allowed-unresolved-imports = [
