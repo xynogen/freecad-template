@@ -9,8 +9,7 @@ import FreeCAD as App
 import Mesh
 import MeshPart
 
-import config as C
-from component import Placed
+from framework import Placed
 from helper import expect
 from helper.cad import Document, Shape, TriMesh, vector
 from helper.dims import ORIGIN, Box3, PrintRotation, Rgb, Transparency
@@ -73,15 +72,14 @@ def in_print_orientation(shape: Shape, rotation: PrintRotation) -> Shape:
     return printed
 
 
-def three_mf(shape: Shape, path: Path, rotation: PrintRotation = PrintRotation.NONE, bed: Box3 | None = None) -> Box3:
-    """Export `shape` in print orientation as a watertight 3MF. Returns its extents; fails if it exceeds `bed`."""
+def three_mf(shape: Shape, path: Path, tolerance: float, rotation: PrintRotation, bed: Box3) -> Box3:
+    """Export `shape` in print orientation as a watertight 3MF meshed to `tolerance` mm. Fails if it exceeds `bed`."""
     printed = in_print_orientation(shape, rotation)
-    if bed is not None:
-        expect.fits_bed(path.name, printed, bed)
+    expect.fits_bed(path.name, printed, bed)
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix('.building.3mf')
     # MeshPart preserves shared fillet boundaries; the default exporter can leave cracks there.
-    MeshPart.meshFromShape(Shape=printed, LinearDeflection=C.MESH_TOLERANCE.value, Relative=False).write(str(temp))
+    MeshPart.meshFromShape(Shape=printed, LinearDeflection=tolerance, Relative=False).write(str(temp))
     expect.watertight(path.name, cast(TriMesh, Mesh.Mesh(str(temp))))
     os.replace(temp, path)
     return bbox(printed)

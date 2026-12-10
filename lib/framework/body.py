@@ -5,7 +5,7 @@ from typing import cast
 
 import FreeCAD as App
 
-from component import In, Part
+from framework import In, Part
 from helper import partdesign as pd
 from helper.cad import Body, Document, DocumentObject, Shape, Sketch
 from helper.finish import Chamfer, Fillet, edges

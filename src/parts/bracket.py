@@ -5,8 +5,8 @@ from dataclasses import dataclass
 from typing import ClassVar
 
 import config as C
-from component.body import BodyPart
 from component.bought import fasteners
+from framework.body import BodyPart
 from helper import expect, pattern
 from helper import partdesign as pd
 from helper.cad import Body, Document, Shape

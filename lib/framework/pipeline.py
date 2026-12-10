@@ -1,4 +1,5 @@
-"""Framework: discover parts, build and check each one, compose the assembly, write outputs. No project edits needed here."""
+"""Discover parts, build and check each one, compose the assembly, write outputs and the `Report`.
+Project-independent: the project hands its parts package, assembly and printer limits in as one `Project`."""
 
 import importlib
 import inspect
@@ -7,26 +8,33 @@ import sys
 import typing
 from dataclasses import dataclass, is_dataclass, replace
 from pathlib import Path
+from types import ModuleType
 
-import assemblies
-import config as C
-import output
-import parts
-from component import Part, Placed
+from framework import Part, Placed, output
 from helper import expect, pattern
 from helper.cad import Shape
-from helper.dims import Assumed, Vec3, assumptions
+from helper.dims import Assumed, Box3, Vec3, assumptions
 from helper.geom import bbox
 
-ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / 'out'
+
+@dataclass(frozen=True)
+class Project:
+    root: Path
+    parts: ModuleType
+    assembly: tuple[Placed, ...]
+    bed: Box3
+    mesh_tolerance: float
+
+    @property
+    def out(self) -> Path:
+        return self.root / 'out'
 
 
-def discover() -> dict[str, type[Part]]:
-    """Every concrete Part subclass defined in a module under src/parts/, keyed by its name."""
+def discover(package: ModuleType) -> dict[str, type[Part]]:
+    """Every concrete Part subclass defined in a module of `package`, keyed by its name."""
     found: dict[str, type[Part]] = {}
-    for module_info in pkgutil.iter_modules(parts.__path__):
-        module = importlib.import_module(f'parts.{module_info.name}')
+    for module_info in pkgutil.iter_modules(package.__path__):
+        module = importlib.import_module(f'{package.__name__}.{module_info.name}')
         for cls in vars(module).values():
             if (
                 inspect.isclass(cls)
@@ -62,9 +70,9 @@ def built(cls: type[Part], inp: object) -> Shape:
     return shape
 
 
-def shapes(only: str | None = None) -> dict[str, tuple[type[Part], Shape]]:
+def shapes(project: Project, only: str | None = None) -> dict[str, tuple[type[Part], Shape]]:
     """Build and check every discovered part on its own (or just `only`), with its default input."""
-    catalogue = discover()
+    catalogue = discover(project.parts)
     if only is not None and only not in catalogue:
         raise ValueError(f'unknown part {only!r}; found {sorted(catalogue)}')
     return {
@@ -74,14 +82,14 @@ def shapes(only: str | None = None) -> dict[str, tuple[type[Part], Shape]]:
     }
 
 
-def placements(selected: set[str]) -> dict[str, tuple[Placed, Shape]]:
+def placements(assembly: tuple[Placed, ...], selected: set[str]) -> dict[str, tuple[Placed, Shape]]:
     """Build each placed copy with its own input, moved to its position, keyed by its unique name."""
-    names = [p.name for p in assemblies.ASSEMBLY]
+    names = [p.name for p in assembly]
     if duplicates := sorted({n for n in names if names.count(n) > 1}):
         raise ValueError(f'ASSEMBLY places {duplicates} more than once: give each copy a distinct label=')
     cache: dict[tuple[str, object], Shape] = {}
     placed: dict[str, tuple[Placed, Shape]] = {}
-    for p in assemblies.ASSEMBLY:
+    for p in assembly:
         if p.part.name not in selected:
             continue
         inp = input_for(p.part, p.inp, f'where ASSEMBLY places {p.name}')
@@ -146,12 +154,12 @@ def assumed_in(cls: type[Part]) -> tuple[str, ...]:
     return tuple(found)
 
 
-def part_report(cls: type[Part], shape: Shape, inp: object) -> PartReport:
-    kind = next(base.__name__ for base in cls.__mro__[1:] if base.__module__.startswith('component.'))
+def part_report(cls: type[Part], shape: Shape, inp: object, root: Path) -> PartReport:
+    kind = next(base.__name__ for base in cls.__mro__[1:] if base.__module__.startswith('framework.'))
     return PartReport(
         name=cls.name,
         kind=kind,
-        source=str(Path(inspect.getfile(cls)).relative_to(ROOT)),
+        source=str(Path(inspect.getfile(cls)).relative_to(root)),
         material=cls.material.name,
         color=cls.color.as_tuple(),
         print_rotation=cls.rotation.name,
@@ -165,22 +173,23 @@ def part_report(cls: type[Part], shape: Shape, inp: object) -> PartReport:
     )
 
 
-def build(outputs: bool = True, only: str | None = None) -> Report:
-    parts_built = shapes(only)
-    placed = placements(set(parts_built))
+def build(project: Project, outputs: bool = True, only: str | None = None) -> Report:
+    parts_built = shapes(project, only)
+    placed = placements(project.assembly, set(parts_built))
     expect.disjoint({name: shape for name, (_, shape) in placed.items()})
 
     if outputs:
+        out = project.out
         for name, (cls, shape) in parts_built.items():
-            output.three_mf(shape, OUT / '3mf' / f'{name}.3mf', cls.rotation, C.PRINTER.bed)
+            output.three_mf(shape, out / '3mf' / f'{name}.3mf', project.mesh_tolerance, cls.rotation, project.bed)
         document = 'assembly' if only is None else only
-        output.assembly(placed, ghosts(placed), OUT / 'cad' / f'{document}.FCStd')
+        output.assembly(placed, ghosts(placed), out / 'cad' / f'{document}.FCStd')
         if only is None:
-            output.prune(OUT / '3mf', {f'{name}.3mf' for name in parts_built})
-            output.prune(OUT / 'cad', {f'{document}.FCStd'})
+            output.prune(out / '3mf', {f'{name}.3mf' for name in parts_built})
+            output.prune(out / 'cad', {f'{document}.FCStd'})
     return Report(
         parts=tuple(
-            part_report(cls, shape, input_for(cls, None, 'to be built on its own'))
+            part_report(cls, shape, input_for(cls, None, 'to be built on its own'), project.root)
             for cls, shape in parts_built.values()
         ),
         assembly=tuple(PlacedReport(name, p.part.name, rounded(p.at)) for name, (p, _) in placed.items()),

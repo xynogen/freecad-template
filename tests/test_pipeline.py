@@ -11,11 +11,10 @@ sys.path[:0] = [str(ROOT / 'src'), str(ROOT / 'lib')]
 
 import FreeCAD as App
 
-import assemblies
 import config as C
-import pipeline
-from component import Placed
-from component.solid import SolidPart
+import project
+from framework import Placed, pipeline
+from framework.solid import SolidPart
 from helper.cad import Shape
 from helper.dims import Box3, Material, PrintRotation, Rgb, Span, Vec3
 from helper.geom import box
@@ -68,30 +67,23 @@ def check_contract() -> None:
         assert abs(obj.Shape.Volume - 8) < 1e-6, 'SolidPart.add_to holds the built shape'
     finally:
         App.closeDocument(doc.Name)
-    report = pipeline.part_report(Sized, Sized.shape(Size(2)), Size(2))
+    report = pipeline.part_report(Sized, Sized.shape(Size(2)), Size(2), ROOT)
     assert report.kind == 'SolidPart', f'report names the part kind, got {report.kind}'
     assert report.size_mm == (2, 2, 2), f'report size comes from the shape, got {report.size_mm}'
     assert report.source == 'tests/test_pipeline.py', f'report names the source file, got {report.source}'
 
-    original = assemblies.ASSEMBLY
-    try:
-        first = original[0]
-        assemblies.ASSEMBLY = (Placed(first.part, Vec3(0, 0, 0)), Placed(first.part, Vec3(0, 50, 0)))
-        raises(lambda: pipeline.placements({first.part.name}), 'more than once')
-        assemblies.ASSEMBLY = (
-            Placed(first.part, Vec3(0, 0, 0), label='a'),
-            Placed(first.part, Vec3(0, 0, 0), label='b'),
-        )
-        placed = pipeline.placements({first.part.name})
-        assert sorted(placed) == ['a', 'b'], 'labelled copies are both placed'
-        raises(lambda: pipeline.expect.disjoint({n: s for n, (_, s) in placed.items()}), 'a overlaps b')
-    finally:
-        assemblies.ASSEMBLY = original
+    first = project.PROJECT.assembly[0]
+    twice = (Placed(first.part, Vec3(0, 0, 0)), Placed(first.part, Vec3(0, 50, 0)))
+    raises(lambda: pipeline.placements(twice, {first.part.name}), 'more than once')
+    labelled = (Placed(first.part, Vec3(0, 0, 0), label='a'), Placed(first.part, Vec3(0, 0, 0), label='b'))
+    placed = pipeline.placements(labelled, {first.part.name})
+    assert sorted(placed) == ['a', 'b'], 'labelled copies are both placed'
+    raises(lambda: pipeline.expect.disjoint({n: s for n, (_, s) in placed.items()}), 'a overlaps b')
 
 
 def check_every_part() -> list[str]:
-    built = pipeline.shapes()
+    built = pipeline.shapes(project.PROJECT)
     assert built, 'src/parts/ has at least one part'
-    placed = pipeline.placements(set(built))
+    placed = pipeline.placements(project.PROJECT.assembly, set(built))
     pipeline.expect.disjoint({name: shape for name, (_, shape) in placed.items()})
     return sorted(built)

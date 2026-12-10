@@ -20,8 +20,11 @@ importlib.invalidate_caches()
 for name, module in list(sys.modules.items()):
     if (getattr(module, '__file__', None) or '').startswith(PATHS):
         del sys.modules[name]
-pipeline = importlib.import_module('pipeline')
+pipeline = importlib.import_module('framework.pipeline')
+project = importlib.import_module('project')
 
 # BUILD_PREVIEW=1: model + checks only, skip outputs. BUILD_PART=<name>: build only that part.
-report = pipeline.build(outputs=os.environ.get('BUILD_PREVIEW') != '1', only=os.environ.get('BUILD_PART') or None)
+report = pipeline.build(
+    project.PROJECT, outputs=os.environ.get('BUILD_PREVIEW') != '1', only=os.environ.get('BUILD_PART') or None
+)
 print(json.dumps(dataclasses.asdict(report), indent=1))

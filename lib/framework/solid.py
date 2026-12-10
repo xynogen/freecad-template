@@ -1,6 +1,6 @@
 """A part built from shape operations; the assembly holds it as one fixed solid with no feature tree."""
 
-from component import In, Part
+from framework import In, Part
 from helper.cad import Document, DocumentObject, Shape
 from helper.finish import finish
 
