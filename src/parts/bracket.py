@@ -111,6 +111,7 @@ class Bracket(BodyPart[None]):
     rotation: ClassVar[PrintRotation] = PrintRotation.NONE
     material: ClassVar[Material] = C.PLA
     back: ClassVar[Joint] = Joint('upright back', Vec3(0, W / 2, T + H / 2), Direction.X_NEG)
+    under_hole: ClassVar[Joint] = Joint('under hole 0', HOLES[0], Direction.Z_NEG)
 
     @staticmethod
     @override
@@ -145,16 +146,21 @@ class Bracket(BodyPart[None]):
         expect.single_solid(cls.name, shape)
         expect.extent(cls.name, shape, REGION)
         floor = T - POCKET.depth
+        # Probes sit halfway across each wall or opening, so they track the sizes above.
+        ledge = (SCREW.clearance_radius + POCKET.radius) / 2
+        side_wall = (POCKET.radius + W / 2) / 2
         for i, p in enumerate(HOLES):
             expect.void(f'hole {i} shank', shape, Vec3(p.x, p.y, floor / 2))
-            expect.solid(
-                f'hole {i} floor beside shank', shape, Vec3(p.x + SCREW.clearance_radius + 0.3, p.y, floor / 2)
-            )
-            expect.void(f'hole {i} counterbore', shape, Vec3(p.x + POCKET.radius - 0.2, p.y, T - POCKET.depth / 2))
-            expect.solid(f'hole {i} wall around counterbore', shape, Vec3(p.x + POCKET.radius + 0.3, p.y, T - 0.5))
+            expect.solid(f'hole {i} floor beside shank', shape, Vec3(p.x + ledge, p.y, floor / 2))
+            expect.void(f'hole {i} counterbore', shape, Vec3(p.x + ledge, p.y, T - POCKET.depth / 2))
+            expect.solid(f'hole {i} wall around counterbore', shape, Vec3(p.x, p.y + side_wall, T - POCKET.depth / 2))
         expect.void('upright hole', shape, UPRIGHT_HOLE + Vec3(U / 2, 0, 0))
-        expect.solid('upright beside hole', shape, UPRIGHT_HOLE + Vec3(U / 2, 0, SCREW.clearance_radius + 0.5))
-        expect.solid('inside fillet', shape, Vec3(U + 0.3, W / 2, T + 0.3))
+        above_hole = (SCREW.clearance_radius + H / 2) / 2
+        expect.solid('upright beside hole', shape, UPRIGHT_HOLE + Vec3(U / 2, 0, above_hole))
+        # A fillet of radius r fills the corner to r / 5 along the diagonal and leaves r / 2 empty.
+        r = ROUND.inside.value
+        expect.solid('inside fillet', shape, Vec3(U + r / 5, W / 2, T + r / 5))
+        expect.void('past inside fillet', shape, Vec3(U + r / 2, W / 2, T + r / 2))
         expect.clear(cls.name, shape, cls.ghosts(inp), max_overlap_mm3=1e-3)
 
     @staticmethod

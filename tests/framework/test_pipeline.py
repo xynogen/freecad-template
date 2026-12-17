@@ -72,6 +72,14 @@ def check_contract() -> None:
         return NoMaterial
 
     raises(missing_material, 'must set material')
+
+    def zero_mesh() -> type:
+        class ZeroMesh(Sized):
+            mesh_tolerance: ClassVar[float | None] = 0.0
+
+        return ZeroMesh
+
+    raises(zero_mesh, 'mesh_tolerance must be > 0 mm')
     assert pipeline.needs_input(Sized), 'Part[Size] needs an input'
     raises(lambda: pipeline.input_for(Sized, None, 'here'), 'needs an input here')
     assert pipeline.input_for(Sized, Size(2), 'here') == Size(2), 'an explicit input is used'
@@ -81,7 +89,8 @@ def check_contract() -> None:
         assert abs(obj.Shape.Volume - 8) < 1e-6, 'SolidPart.add_to holds the built shape'
     finally:
         App.closeDocument(doc.Name)
-    report = pipeline.part_report(Sized, Sized.shape(Size(2)), Size(2), ROOT, None)
+    report = pipeline.part_report(Sized, Sized.shape(Size(2)), Size(2), ROOT, None, 0.1)
+    assert report.mesh_tolerance_mm == 0.1, f'report keeps the mesh tolerance used, got {report.mesh_tolerance_mm}'
     assert report.kind == 'SolidPart', f'report names the part kind, got {report.kind}'
     assert report.size_mm == (2, 2, 2), f'report size comes from the shape, got {report.size_mm}'
     assert report.source == 'tests/framework/test_pipeline.py', f'report names the source file, got {report.source}'
@@ -116,9 +125,18 @@ def check_joints_and_fits() -> None:
     placed = {n: s for n, (_, s) in pipeline.placements((a, c, d), built).items()}
     expect.extent('c', placed['c'], Box3(Span(2, 4), cubes.y, cubes.z))
     expect.extent('d', placed['d'], Box3(Span(4, 6), cubes.y, cubes.z))
-    pipeline.check_fits(placed, {('a', 'c'): Touch(), ('d', 'c'): Touch()}, complete=True)
+    listed = pipeline.check_fits(placed, {('a', 'c'): Touch(), ('d', 'c'): Touch()}, complete=True)
+    assert [(f.first, f.second, f.fit, f.gap_mm) for f in listed] == [
+        ('a', 'c', 'Touch()', 0),
+        ('d', 'c', 'Touch()', 0),
+    ], f'check_fits reports each listed pair with its gap, got {listed}'
     raises(lambda: pipeline.check_fits(placed, {('a', 'd'): Touch()}, complete=True), 'a / d: must touch')
     raises(lambda: pipeline.check_fits(placed, {('a', 'typo'): Touch()}, complete=True), "FITS names ['typo']")
+    up = Joint('east up', Vec3(2, 1, 1), Direction.X_POS, up=Direction.Y_POS)
+    rolled = joined(Cube, Joint('top', Vec3(1, 1, 2), Direction.Z_POS, up=Direction.X_POS), a, up, label='e')
+    assert rolled.turn.direction(Direction.Z_POS) is Direction.X_NEG, f'top faces east; got {rolled.turn}'
+    assert rolled.turn.direction(Direction.X_POS) is Direction.Y_POS, f'my up turns to their up; got {rolled.turn}'
+    raises(lambda: joined(Cube, west, a, up), 'set up on both')
 
 
 def check_every_part() -> None:

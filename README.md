@@ -51,7 +51,7 @@ Outputs follow the parts in `src/parts/`. Adding, renaming or removing a part ne
 | `out/3mf/<part>.3mf` | `build` | One per part, on its own, in print orientation, bed-checked and watertight-checked |
 | `out/cad/assembly.FCStd` | `build` | Every copy listed in `ASSEMBLY`, at its position, coloured from its part class |
 | `out/render/*.png` | `render` | Four views of the assembly, no navigation cube |
-| `out/report.json` | `build`, `render` | The `Report`: per part size, volume, mass, bought items, `Assumed` values, triangle count; per placed copy its position and turn |
+| `out/report.json` | `build`, `render` | The `Report`: per part size, volume, mass, bought items, `Assumed` values, triangle count and mesh tolerance; per placed copy its position and turn; per `FITS` pair its fit and measured gap |
 | `out/build.log` | `build`, `render` | One line per part, warnings, or the traceback |
 
 Pass files to count other meshes: `python3 scripts/count_triangles.py part.3mf`.
@@ -91,7 +91,7 @@ src/                 project code (edit this)
   assemblies.py      ASSEMBLY: which parts sit where (by joints); FITS: how they fit
   project.py         hands parts, assembly and printer limits to the framework as one Project
   component/bought/  bought items: spec dataclasses (fasteners.M4) and Bought classes (fasteners.Screw)
-  parts/             one module per printed part (start from bracket.py)
+  parts/             one module per printed part (start from bracket.py or spacer.py)
 lib/                 framework and helpers; never import from src/
   framework/         Part, Placed, Bought, Seated; solid.py (SolidPart), body.py (BodyPart),
                      pipeline.py (discover, build, check, Report), output.py (FCStd, 3MF)
@@ -132,7 +132,7 @@ Each helper takes the project's types (`Box3`, `Vec3`, `Direction`, `Span`) and 
 | Edge selection | `FlatEdges(name, count, z, width)` (`helper/geom.py`) | `Edge.BoundBox` | edges at a height, optionally one outline picked by its X width |
 | Arrays and mirror | `linear`, `grid`, `polar`, `holes_at`, `mirrored` (`helper/pattern.py`) | `translated`, `rotate`, `mirror` | plain shapes to fuse or cut once |
 | Sketch profiles | `polygon`, `rounded_rect`, `slot`, `block` (`helper/partdesign.py`) | `Sketcher.Constraint` | fully constrained; `check_constrained` names the sketch |
-| Fits | `expect.fit(a, shape_a, b, shape_b, fit)` | `common`, `distToShape` | one `Fit` (`Disjoint`, `Touch`, `Clear(gap)`, `Inside`) per pair |
+| Fits | `expect.fit(a, shape_a, b, shape_b, fit)` | `common` (skipped when bounding boxes are apart), `distToShape` | one `Fit` (`Disjoint`, `Touch`, `Clear(gap)`, `InsideBox`) per pair |
 | Checks | `expect.*` (`helper/expect.py`) | `isInside`, `common`, `distToShape`, mesh checks | message names the point, axis or overlap |
 | 3MF export | `output.three_mf` | `MeshPart`, `Mesh` | print orientation, bed fit (`config.PRINTER`), watertight check |
 
@@ -140,22 +140,24 @@ Before you write a new helper, check what FreeCAD already has (`AGENTS.md`). Add
 
 ## Add a part
 
-1. Copy `src/parts/bracket.py` to `src/parts/<name>.py`.
+1. Copy `src/parts/bracket.py` (GUI-editable, no input) or `src/parts/spacer.py` (fixed solid with an input) to `src/parts/<name>.py`.
 2. Describe dimensions in frozen dataclasses; validate in `__post_init__`. Take bought-part sizes from `src/component/bought/`, sourced from `reference/`.
 3. Pick the part kind: `BodyPart` (tune it in the GUI; build the form in `form()`) or `SolidPart` (fixed; build it in `base()`). Make the complete form there: solids, holes, pockets. List fillets and chamfers in `features`; they are applied last. Return bought items from `bought()` as `Seated` items.
 4. Verify with `check()`, using `helper/expect.py`. Pair each present feature with an absent-space check.
 5. Run `mise run build`: the part is found on its own. Use `BUILD_PART=<name> mise run build` for that part only. To place it, declare its `Joint`s, add it to `ASSEMBLY` in `src/assemblies.py` with `joined()`, and list any fit other than `Disjoint` in `FITS`.
 
-## Example part
+## Example parts
 
 `src/parts/bracket.py` is a printed L bracket fastened with ISO 4762 M4 screws. It shows:
 
 - bought-part sizes from `fasteners.M4` (`component/bought/fasteners.py`), copied from `reference/ISO_4762_Socket_Head_Cap_Screws_ref.txt` and tagged `Assumed` with their source; the screw itself is a `fasteners.Screw(M4, length)`, a `Bought` with a `name` (`M4x10`) and a ghost `shape()`
 - `form()` as the complete form, a PartDesign Body: two pads, two counterbored M4 holes in the base, one clearance hole in the upright
 - `features` applied after: an inside-corner fillet and edge-break chamfers
-- a `check()` that pairs each feature with the space around it, and checks that each screw ghost (`Seated` in `bought()`) sits in its counterbore without touching the bracket
+- a `check()` that pairs each feature with the space around it, with probe points derived from the feature sizes, and checks that each screw ghost (`Seated` in `bought()`) sits in its counterbore without touching the bracket
 
-`assemblies.py` places two brackets back to back: the left one is `joined()` to the right one at the `back` joint of each upright, which turns it half a turn about Z. `FITS` says the uprights `Touch`; every other pair, the screw ghosts included, must be `Disjoint`.
+`src/parts/spacer.py` is a `SolidPart[SpacerSize]`: a round spacer whose bore and wall come from the screw spec and whose height comes from its input. It sets `default_input` (used when built on its own) and overrides `shape(inp)`.
+
+`assemblies.py` places two brackets back to back: the left one is `joined()` to the right one at the `back` joint of each upright, which turns it half a turn about Z. A spacer is `joined()` under the right bracket's first hole with its own `inp=`, so it is built and checked at that height too. `FITS` says the uprights and the spacer `Touch`; every other pair, the screw ghosts included, must be `Disjoint`.
 
 ## Conventions
 
@@ -167,7 +169,7 @@ The rules live in [`AGENTS.md`](AGENTS.md) and apply to people and coding agents
 
 ## Not in the template yet
 
-Add these when a project needs them: generic insert and counterbore helpers, and a reference axis on `Joint` for parts whose roll about the joint axis matters.
+Add these when a project needs them: generic insert and counterbore helpers.
 
 Technical drawing sheets (views, hidden lines, dimensions, title block) are in progress and kept out of the template until they are reliable.
 

@@ -8,7 +8,7 @@ from support import raises
 
 from helper import expect
 from helper.cad import V, Wire
-from helper.dims import ORIGIN, Box3, Clear, Direction, Disjoint, Inside, Span, Touch, Vec3
+from helper.dims import ORIGIN, Box3, Clear, Direction, Disjoint, InsideBox, Span, Touch, Vec3
 from helper.finish import edges
 from helper.geom import (
     FlatEdges,
@@ -114,5 +114,9 @@ def check_fits() -> None:
     expect.fit('cube', cube, 'apart', apart, Clear(1 - VOL))
     raises(lambda: expect.fit('cube', cube, 'beside', beside, Clear(0.5)), 'gap is 0 mm, needs at least 0.5 mm')
     housing = box(Box3(Span(-2, 4), Span(-2, 4), Span(-2, 4))).cut(box(Box3(Span(-1, 3), Span(-1, 3), Span(-1, 3))))
-    expect.fit('cube', cube, 'housing', housing, Inside())
-    raises(lambda: expect.fit('beside', apart, 'cube', cube, Inside()), 'beside x spans 3..4, outside cube 0..2')
+    expect.fit('cube', cube, 'housing', housing, InsideBox())
+    raises(lambda: expect.fit('beside', apart, 'cube', cube, InsideBox()), 'beside x spans 3..4, outside cube 0..2')
+    raises(
+        lambda: expect.fit('housing', housing, 'core', box(Box3(Span(-1.5, 0), Span(0, 1), Span(0, 1))), Disjoint()),
+        'housing overlaps core',
+    )

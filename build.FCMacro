@@ -33,5 +33,6 @@ REPORT.parent.mkdir(parents=True, exist_ok=True)
 REPORT.write_text(json.dumps(dataclasses.asdict(report), indent=1))
 for part in report.parts:
     size = ' x '.join(f'{v:g}' for v in part.size_mm)
-    print(f'{part.name}: {size} mm, {part.volume_mm3:g} mm3, {part.mass_g:g} g, {part.triangles} triangles')
+    mesh = f'{part.triangles} triangles at {part.mesh_tolerance_mm:g} mm' if part.mesh_tolerance_mm else 'no mesh'
+    print(f'{part.name}: {size} mm, {part.volume_mm3:g} mm3, {part.mass_g:g} g, {mesh}')
 print(f'report: {REPORT.relative_to(ROOT)}')

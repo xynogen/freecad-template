@@ -26,7 +26,7 @@ description = "Count triangles in the 3MF/OBJ files in out/ (plain Python)"
 run = "python3 scripts/count_triangles.py"
 
 [tasks.test]
-description = "Pure-Python tests (no FreeCAD)"
+description = "Value-type tests only (tests/helper/test_dims.py, the one file that needs no FreeCAD); test-cad runs every test"
 run = "uv run --no-project tests/helper/test_dims.py"
 
 [tasks.test-cad]

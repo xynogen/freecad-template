@@ -33,6 +33,8 @@ class Part(ABC, Generic[In]):
     features: ClassVar[tuple[Feature, ...]] = ()
     # Input used when the part is built on its own (not placed, or BUILD_PART). None means the part needs no input.
     default_input: ClassVar[object] = None
+    # 3MF chord tolerance in mm for this part; None uses the project's. Tighten for small radii, loosen for big flat parts.
+    mesh_tolerance: ClassVar[float | None] = None
 
     def __init_subclass__(cls, **kwargs: object) -> None:
         super().__init_subclass__(**kwargs)
@@ -42,6 +44,8 @@ class Part(ABC, Generic[In]):
         cls.name = cls.__module__.rsplit('.', 1)[-1]
         if missing := [attr for attr in REQUIRED if not hasattr(cls, attr)]:
             raise TypeError(f'part {cls.name} ({cls.__qualname__}) must set {", ".join(missing)}')
+        if cls.mesh_tolerance is not None and not cls.mesh_tolerance > 0:
+            raise ValueError(f'part {cls.name}: mesh_tolerance must be > 0 mm, got {cls.mesh_tolerance:g}')
 
     @classmethod
     @abstractmethod
@@ -126,9 +130,13 @@ AnyPlaced: TypeAlias = Placed[Any]
 def joined(
     part: type[Part[In]], mine: Joint, to: AnyPlaced, theirs: Joint, inp: In | None = None, label: str = ''
 ) -> Placed[In]:
-    """Place `part` so its joint `mine` sits on joint `theirs` of the placed copy `to`, the two axes facing each other."""
-    # ponytail: the roll about the joint axis is align()'s choice; add a reference axis to Joint when a part needs a set roll.
-    turn = align(mine.axis, to.turn.direction(theirs.axis))
+    """Place `part` so its joint `mine` sits on joint `theirs` of the placed copy `to`, the two axes facing each other.
+    When both joints set `up`, the ups point the same way afterwards; when neither does, `align()` picks the roll."""
+    my_up, their_up = mine.up, theirs.up
+    if (my_up is None) != (their_up is None):
+        raise ValueError(f'joints {mine.name!r} and {theirs.name!r}: set up on both to fix the roll, or on neither')
+    up = None if my_up is None or their_up is None else (my_up, to.turn.direction(their_up))
+    turn = align(mine.axis, to.turn.direction(theirs.axis), up)
     meet = to.at + to.turn.apply(theirs.origin)
     return Placed(part, meet - turn.apply(mine.origin), inp, label, turn)
 

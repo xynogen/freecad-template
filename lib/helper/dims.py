@@ -100,13 +100,19 @@ class PrintRotation(Enum):
 
 @dataclass(frozen=True)
 class Joint:
+    """A mating point. `up` (perpendicular to `axis`) sets the roll: when both joints of a pair have one, they end up
+    pointing the same way; with neither, `joined()` picks the roll."""
+
     name: str
     origin: Vec3
     axis: Direction
+    up: Direction | None = None
 
     def __post_init__(self):
         if not self.name:
             raise ValueError('Joint needs a non-empty name')
+        if self.up is not None and _dot(self.up.value, self.axis.value) != 0:
+            raise ValueError(f'Joint {self.name}: up {self.up.name} must be perpendicular to axis {self.axis.name}')
 
 
 @dataclass(frozen=True)
@@ -176,13 +182,21 @@ OPAQUE = Transparency(0)
 
 @dataclass(frozen=True)
 class Turn:
-    """A turn about `axis` through the origin, right-handed."""
+    """A turn about `axis` through the origin, right-handed. A `Vec3` axis (unit length) is for diagonal turns."""
 
-    axis: Direction
+    axis: Direction | Vec3
     degrees: float
 
+    def __post_init__(self):
+        if isinstance(self.axis, Vec3) and abs(math.dist(self.axis.as_tuple(), (0, 0, 0)) - 1) > 1e-9:
+            raise ValueError(f'Turn axis must be unit length, got {self.axis}')
+
+    @property
+    def unit(self) -> Vec3:
+        return Vec3(*self.axis.value) if isinstance(self.axis, Direction) else self.axis
+
     def apply(self, point: Vec3) -> Vec3:
-        k = Vec3(*self.axis.value)
+        k = self.unit
         c, s = math.cos(math.radians(self.degrees)), math.sin(math.radians(self.degrees))
         along = k.x * point.x + k.y * point.y + k.z * point.z
         across = Vec3(k.y * point.z - k.z * point.y, k.z * point.x - k.x * point.z, k.x * point.y - k.y * point.x)
@@ -193,11 +207,29 @@ class Turn:
         turned = self.apply(Vec3(*d.value)).as_tuple()
         snapped = tuple(round(c) for c in turned)
         if any(abs(c - r) > 1e-9 for c, r in zip(turned, snapped, strict=True)):
-            raise ValueError(f'{self.degrees:g} degrees about {self.axis.name} takes {d.name} off the axes')
+            raise ValueError(f'{self.describe()} takes {d.name} off the axes')
         return Direction(snapped)
+
+    def describe(self) -> str:
+        k = self.axis
+        about = k.name if isinstance(k, Direction) else f'({k.x:.3f}, {k.y:.3f}, {k.z:.3f})'
+        return f'{self.degrees:g} deg about {about}'
 
 
 NO_TURN = Turn(Direction.Z_POS, 0)
+
+
+def _unit(x: int, y: int, z: int) -> Vec3:
+    return Vec3(x, y, z) * (1 / math.sqrt(x * x + y * y + z * z))
+
+
+# The 24 turns that keep X, Y, Z on the axes: about a face axis, a body diagonal, or an edge diagonal.
+TURNS: tuple[Turn, ...] = (
+    NO_TURN,
+    *(Turn(d, deg) for d in (Direction.X_POS, Direction.Y_POS, Direction.Z_POS) for deg in (90, 180, 270)),
+    *(Turn(_unit(*d), deg) for d in ((1, 1, 1), (1, 1, -1), (1, -1, 1), (-1, 1, 1)) for deg in (120, 240)),
+    *(Turn(_unit(*d), 180) for d in ((1, 1, 0), (1, -1, 0), (1, 0, 1), (1, 0, -1), (0, 1, 1), (0, 1, -1))),
+)
 
 
 def _dot(a: tuple[int, int, int], b: tuple[int, int, int]) -> int:
@@ -208,11 +240,18 @@ def _cross(a: tuple[int, int, int], b: tuple[int, int, int]) -> tuple[int, int, 
     return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
 
 
-def align(mine: Direction, target: Direction) -> Turn:
+def align(mine: Direction, target: Direction, up: tuple[Direction, Direction] | None = None) -> Turn:
     """Turn that makes joint axis `mine` face `target`: afterwards mine == -target. A zero-degree turn means done.
-    A half turn goes about Z when it can, so a part flipped end to end stays upright."""
+    `up` = (my up, wanted up) also fixes the roll: afterwards my up == wanted up. Without it a half turn goes about Z
+    when it can, so a part flipped end to end stays upright."""
     have = mine.value
     want = (-target.value[0], -target.value[1], -target.value[2])
+    if up is not None:
+        my_up, wanted_up = up
+        found = [t for t in TURNS if t.direction(mine) == -target and t.direction(my_up) == wanted_up]
+        if not found:
+            raise ValueError(f'no turn takes {mine.name} to {(-target).name} and {my_up.name} to {wanted_up.name}')
+        return found[0]
     if have == want:
         return NO_TURN
     if _dot(have, want) == -1:
@@ -243,11 +282,12 @@ class Clear:
 
 
 @dataclass(frozen=True)
-class Inside:
-    """The first shape sits within the second's bounding box with no shared material: a board in its housing."""
+class InsideBox:
+    """The first shape sits within the second's bounding box with no shared material: a board in an open housing.
+    Checks the box only, so a shape poking out through a notch in a non-box housing still passes."""
 
 
-Fit = Disjoint | Touch | Clear | Inside
+Fit = Disjoint | Touch | Clear | InsideBox
 
 
 def assumptions(spec: 'DataclassInstance') -> tuple[str, ...]:

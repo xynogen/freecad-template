@@ -11,6 +11,8 @@ from dataclasses import dataclass
 
 from helper.dims import (
     NO_TURN,
+    ORIGIN,
+    TURNS,
     Assumed,
     Box3,
     Clear,
@@ -114,6 +116,17 @@ def check_dims() -> None:
     assert flip == Turn(Direction.Z_POS, 180), 'a horizontal half turn goes about Z, so the part stays upright'
     assert flip.direction(Direction.X_NEG) is Direction.X_POS, 'after align the axis faces the target'
     assert rejects(lambda: Clear(0)), 'Clear must reject a zero gap'
+
+    unique = {(t.direction(Direction.X_POS), t.direction(Direction.Y_POS)) for t in TURNS}
+    assert len(TURNS) == len(unique) == 24, f'TURNS holds the 24 axis-keeping turns once each, got {len(unique)}'
+    assert rejects(lambda: Turn(Vec3(1, 1, 0), 180)), 'a Vec3 turn axis must be unit length'
+    assert rejects(lambda: Joint('j', ORIGIN, Direction.Z_POS, up=Direction.Z_NEG)), 'Joint up must be across its axis'
+    rolled = align(Direction.X_POS, Direction.Z_POS, up=(Direction.Z_POS, Direction.Y_POS))
+    assert rolled.direction(Direction.X_POS) is Direction.Z_NEG, f'{rolled} must make +X face a +Z target'
+    assert rolled.direction(Direction.Z_POS) is Direction.Y_POS, f'{rolled} must turn my up +Z to the wanted +Y'
+    diagonal = align(Direction.X_POS, Direction.Z_NEG, up=(Direction.Y_POS, Direction.X_POS))
+    assert isinstance(diagonal.axis, Vec3), f'+X to +Z with +Y to +X needs a diagonal turn, got {diagonal}'
+    assert diagonal.describe() == '240 deg about (0.577, 0.577, 0.577)', f'Turn names its axis, got {diagonal}'
 
 
 if __name__ == '__main__':

@@ -16,7 +16,7 @@ from framework import AnyPart, AnyPlaced, Part, output
 from helper import expect
 from helper.cad import Shape
 from helper.dims import Assumed, Box3, Disjoint, Fit, Vec3, assumptions
-from helper.geom import bbox
+from helper.geom import bbox, distance
 
 Fits: TypeAlias = Mapping[tuple[str, str], Fit]
 
@@ -119,15 +119,30 @@ def placed_ghosts(placed: dict[str, tuple[AnyPlaced, Shape]]) -> dict[str, Shape
     }
 
 
-def check_fits(shapes: Mapping[str, Shape], fits: Fits, complete: bool) -> None:
-    """Check every pair against its fit in `fits` (Disjoint when not listed). `complete`: every name in `fits` must exist."""
+@dataclass(frozen=True)
+class FitReport:
+    first: str
+    second: str
+    fit: str
+    gap_mm: float
+
+
+def check_fits(shapes: Mapping[str, Shape], fits: Fits, complete: bool) -> tuple[FitReport, ...]:
+    """Check every pair against its fit in `fits` (Disjoint when not listed). `complete`: every name in `fits` must exist.
+    Returns the listed pairs that were checked, with their measured gap."""
     if complete and (unknown := sorted({n for pair in fits for n in pair} - set(shapes))):
         raise ValueError(f'FITS names {unknown}, which the assembly does not have; it has {sorted(shapes)}')
     names = list(shapes)
+    listed: list[FitReport] = []
     for i, a in enumerate(names):
         for b in names[i + 1 :]:
             first, second = (b, a) if (b, a) in fits else (a, b)
-            expect.fit(first, shapes[first], second, shapes[second], fits.get((first, second), Disjoint()))
+            wanted = fits.get((first, second), Disjoint())
+            expect.fit(first, shapes[first], second, shapes[second], wanted)
+            if (first, second) in fits:
+                gap = round(distance(shapes[first], shapes[second]), 3)
+                listed.append(FitReport(first, second, repr(wanted), gap))
+    return tuple(listed)
 
 
 @dataclass(frozen=True)
@@ -146,6 +161,7 @@ class PartReport:
     bought: tuple[str, ...]
     assumed: tuple[str, ...]
     triangles: int | None
+    mesh_tolerance_mm: float | None
 
 
 @dataclass(frozen=True)
@@ -160,6 +176,7 @@ class PlacedReport:
 class Report:
     parts: tuple[PartReport, ...]
     assembly: tuple[PlacedReport, ...]
+    fits: tuple[FitReport, ...]
 
 
 def rounded(v: Vec3) -> tuple[float, float, float]:
@@ -177,7 +194,9 @@ def assumed_in(cls: type[AnyPart]) -> tuple[str, ...]:
     return tuple(found)
 
 
-def part_report(cls: type[AnyPart], shape: Shape, inp: object, root: Path, triangles: int | None) -> PartReport:
+def part_report(
+    cls: type[AnyPart], shape: Shape, inp: object, root: Path, triangles: int | None, mesh_tolerance: float | None
+) -> PartReport:
     kind = next(base.__name__ for base in cls.__mro__[1:] if base.__module__.startswith('framework.'))
     return PartReport(
         name=cls.name,
@@ -194,21 +213,28 @@ def part_report(cls: type[AnyPart], shape: Shape, inp: object, root: Path, trian
         bought=tuple(f'{label}: {s.item.name}' for label, s in cls.bought(inp).items()),
         assumed=assumed_in(cls),
         triangles=triangles,
+        mesh_tolerance_mm=mesh_tolerance,
     )
+
+
+def mesh_tolerance(cls: type[AnyPart], project: Project) -> float:
+    return project.mesh_tolerance if cls.mesh_tolerance is None else cls.mesh_tolerance
 
 
 def build(project: Project, outputs: bool = True, only: str | None = None) -> Report:
     parts_built = shapes(project, only)
     placed = placements(project.assembly, parts_built)
     ghosts = placed_ghosts(placed)
-    check_fits({name: shape for name, (_, shape) in placed.items()} | ghosts, project.fits, complete=only is None)
+    fits = check_fits(
+        {name: shape for name, (_, shape) in placed.items()} | ghosts, project.fits, complete=only is None
+    )
 
     triangles: dict[str, int] = {}
     if outputs:
         out = project.out
         for name, (cls, shape) in parts_built.items():
             path = out / '3mf' / f'{name}.3mf'
-            triangles[name] = output.three_mf(shape, path, project.mesh_tolerance, cls.rotation, project.bed)
+            triangles[name] = output.three_mf(shape, path, mesh_tolerance(cls, project), cls.rotation, project.bed)
         document = 'assembly' if only is None else only
         output.assembly(placed, ghosts, out / 'cad' / f'{document}.FCStd')
         if only is None:
@@ -216,11 +242,18 @@ def build(project: Project, outputs: bool = True, only: str | None = None) -> Re
             output.prune(out / 'cad', {f'{document}.FCStd'})
     return Report(
         parts=tuple(
-            part_report(cls, shape, input_for(cls, None, 'to be built on its own'), project.root, triangles.get(name))
+            part_report(
+                cls,
+                shape,
+                input_for(cls, None, 'to be built on its own'),
+                project.root,
+                triangles.get(name),
+                mesh_tolerance(cls, project) if outputs else None,
+            )
             for name, (cls, shape) in parts_built.items()
         ),
         assembly=tuple(
-            PlacedReport(name, p.part.name, rounded(p.at), f'{p.turn.degrees:g} deg about {p.turn.axis.name}')
-            for name, (p, _) in placed.items()
+            PlacedReport(name, p.part.name, rounded(p.at), p.turn.describe()) for name, (p, _) in placed.items()
         ),
+        fits=fits,
     )

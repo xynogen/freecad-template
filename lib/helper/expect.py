@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import assert_never
 
 from helper.cad import Shape, TriMesh, vector
-from helper.dims import Box3, Clear, Disjoint, Fit, Inside, Touch, Vec3
+from helper.dims import Box3, Clear, Disjoint, Fit, InsideBox, Touch, Vec3
 from helper.geom import TOL, bbox, distance
 
 
@@ -35,8 +35,23 @@ def extent(name: str, shape: Shape, expected: Box3, tol: float = 0.01) -> None:
         )
 
 
+def _boxes_apart(a: Shape, b: Shape) -> bool:
+    """BoundBox may be loose but never too small, so boxes apart (or only touching) prove no shared material."""
+    p, q = a.BoundBox, b.BoundBox
+    return (
+        p.XMax <= q.XMin
+        or q.XMax <= p.XMin
+        or p.YMax <= q.YMin
+        or q.YMax <= p.YMin
+        or p.ZMax <= q.ZMin
+        or q.ZMax <= p.ZMin
+    )
+
+
 def clear(name: str, shape: Shape, others: Mapping[str, Shape], max_overlap_mm3: float = TOL) -> None:
     for other_name, other in others.items():
+        if _boxes_apart(shape, other):
+            continue
         overlap = shape.common(other).Volume
         assert overlap < max_overlap_mm3, f'{name} overlaps {other_name} by {overlap:.3g} mm3'
 
@@ -63,7 +78,7 @@ def fit(a_name: str, a: Shape, b_name: str, b: Shape, wanted: Fit) -> None:
             assert actual < TOL, f'{pair}: must touch, gap is {actual:.3g} mm'
         case Clear(at_least):
             gap(pair, a, b, at_least)
-        case Inside():
+        case InsideBox():
             clear(a_name, a, {b_name: b})
             inner, outer = bbox(a), bbox(b)
             for axis in 'xyz':
