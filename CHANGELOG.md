@@ -1,0 +1,25 @@
+# Changelog
+
+Semantic versioning: while the version is 0.x, a breaking change bumps the minor version. The version lives in
+`pyproject.toml`; each release is tagged `v<version>`. A project copied from this template can compare its version with
+the template's to see which framework changes it lacks.
+
+## 0.1.0
+
+First versioned release. Breaking changes since the unversioned `8a7a6c6`:
+
+- `Inside` fit renamed to `InsideBox`; it checks the bounding box only.
+- `Report` gains `fits` (each `FITS` pair with its measured gap) and `mesh_tolerance_mm` per part.
+- `pipeline.check_fits()` returns the listed pairs as `FitReport`s; `pipeline.part_report()` takes the mesh tolerance.
+- `Turn.axis` may be a unit `Vec3` (diagonal turns); `Turn.describe()` names it in the report.
+
+Added:
+
+- `Joint.up`: set on both joints to fix the roll about the joint axis in `joined()`.
+- `Part.mesh_tolerance`: per-part 3MF chord tolerance, overriding `MESH_TOLERANCE`.
+- `src/parts/spacer.py`: reference `SolidPart` with an input and `default_input`, placed with `inp=`.
+
+Changed:
+
+- `expect.clear()` skips the boolean when bounding boxes are apart, so fit checks scale with the assembly.
+- Bracket check probes are derived from the feature sizes; the inside fillet has a matching empty-space check.

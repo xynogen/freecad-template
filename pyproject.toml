@@ -1,5 +1,11 @@
-# Lint/type-check config only; the build runs inside FreeCAD (see requirements.txt).
+# Lint/type-check config and the template version; the build runs inside FreeCAD (see requirements.txt).
 # Run: `mise run lint`.
+
+# Semantic versioning: while 0.x, a breaking change bumps the minor version. Notes in CHANGELOG.md, tag `v<version>`.
+[project]
+name = "freecad-template"
+version = "0.1.0"
+requires-python = ">=3.11"
 
 [tool.ruff]
 line-length = 120
