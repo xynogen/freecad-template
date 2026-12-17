@@ -4,6 +4,12 @@ Semantic versioning: while the version is 0.x, a breaking change bumps the minor
 `pyproject.toml`; each release is tagged `v<version>`. A project copied from this template can compare its version with
 the template's to see which framework changes it lacks.
 
+## 0.2.0
+
+Added:
+
+- `Report.version` and `Project.version`: the `[project] version` from `pyproject.toml`, also printed in `build.log`.
+
 ## 0.1.0
 
 First versioned release. Breaking changes since the unversioned `8a7a6c6`:

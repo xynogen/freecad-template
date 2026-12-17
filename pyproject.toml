@@ -4,7 +4,7 @@
 # Semantic versioning: while 0.x, a breaking change bumps the minor version. Notes in CHANGELOG.md, tag `v<version>`.
 [project]
 name = "freecad-template"
-version = "0.1.0"
+version = "0.2.0"
 requires-python = ">=3.11"
 
 [tool.ruff]
