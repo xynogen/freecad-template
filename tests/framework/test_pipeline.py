@@ -1,6 +1,7 @@
 """lib/framework pipeline contract inside FreeCAD: discovery, input rules, placements, and every part builds and checks.
 Run by `mise run test-cad`."""
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
@@ -94,6 +95,9 @@ def check_contract() -> None:
     assert report.kind == 'SolidPart', f'report names the part kind, got {report.kind}'
     assert report.size_mm == (2, 2, 2), f'report size comes from the shape, got {report.size_mm}'
     assert report.source == 'tests/framework/test_pipeline.py', f'report names the source file, got {report.source}'
+
+    version = project.PROJECT.version
+    assert re.fullmatch(r'\d+\.\d+\.\d+', version), f'pyproject.toml version must be MAJOR.MINOR.PATCH, got {version!r}'
 
     first = project.PROJECT.assembly[0]
     built = pipeline.shapes(project.PROJECT, first.part.name)

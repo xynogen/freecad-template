@@ -51,7 +51,7 @@ Outputs follow the parts in `src/parts/`. Adding, renaming or removing a part ne
 | `out/3mf/<part>.3mf` | `build` | One per part, on its own, in print orientation, bed-checked and watertight-checked |
 | `out/cad/assembly.FCStd` | `build` | Every copy listed in `ASSEMBLY`, at its position, coloured from its part class |
 | `out/render/*.png` | `render` | Four views of the assembly, no navigation cube |
-| `out/report.json` | `build`, `render` | The `Report`: per part size, volume, mass, bought items, `Assumed` values, triangle count and mesh tolerance; per placed copy its position and turn; per `FITS` pair its fit and measured gap |
+| `out/report.json` | `build`, `render` | The `Report`: the project version; per part size, volume, mass, bought items, `Assumed` values, triangle count and mesh tolerance; per placed copy its position and turn; per `FITS` pair its fit and measured gap |
 | `out/build.log` | `build`, `render` | One line per part, warnings, or the traceback |
 
 Pass files to count other meshes: `python3 scripts/count_triangles.py part.3mf`.

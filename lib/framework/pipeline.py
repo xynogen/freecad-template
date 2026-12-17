@@ -5,6 +5,7 @@ import importlib
 import inspect
 import pkgutil
 import sys
+import tomllib
 import typing
 from collections.abc import Mapping
 from dataclasses import dataclass, is_dataclass, replace
@@ -34,6 +35,15 @@ class Project:
     @property
     def out(self) -> Path:
         return self.root / 'out'
+
+    @property
+    def version(self) -> str:
+        """`[project] version` in pyproject.toml: the project runs from source, never installed, so no package metadata."""
+        pyproject = self.root / 'pyproject.toml'
+        found = tomllib.loads(pyproject.read_text()).get('project', {}).get('version')
+        if not isinstance(found, str):
+            raise TypeError(f'{pyproject} needs a [project] version string, for example version = "0.1.0"')
+        return found
 
 
 def discover(package: ModuleType) -> dict[str, type[AnyPart]]:
@@ -174,6 +184,7 @@ class PlacedReport:
 
 @dataclass(frozen=True)
 class Report:
+    version: str
     parts: tuple[PartReport, ...]
     assembly: tuple[PlacedReport, ...]
     fits: tuple[FitReport, ...]
@@ -241,6 +252,7 @@ def build(project: Project, outputs: bool = True, only: str | None = None) -> Re
             output.prune(out / '3mf', {f'{name}.3mf' for name in parts_built})
             output.prune(out / 'cad', {f'{document}.FCStd'})
     return Report(
+        version=project.version,
         parts=tuple(
             part_report(
                 cls,
