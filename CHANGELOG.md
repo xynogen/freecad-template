@@ -4,6 +4,16 @@ Semantic versioning: while the version is 0.x, a breaking change bumps the minor
 `pyproject.toml`; each release is tagged `v<version>`. A project copied from this template can compare its version with
 the template's to see which framework changes it lacks.
 
+## 0.4.1
+
+Added:
+
+- `mise run overhang`: prints each part's overhang area (mm2 past `max_overhang_deg`) from `out/report.json`.
+
+Changed:
+
+- `.gitignore`: the toptal `linux,python` template (without its `lib/` and `parts/` lines) plus `mise.local.toml`.
+
 ## 0.4.0
 
 Added:
