@@ -143,6 +143,18 @@ def horihole(sk: Sketch, center: tuple[float, float], radius: float, layer_heigh
     )
 
 
+def polyhole(sk: Sketch, center: tuple[float, float], across_flats: float, sides: int = 7) -> None:
+    """An upright hole for a round fastener, sized by the inscribed circle diameter."""
+    if not math.isfinite(across_flats) or across_flats <= 0:
+        raise ValueError(f'polyhole needs finite across_flats > 0, got {across_flats:g}')
+    if sides < 3:
+        raise ValueError(f'polyhole needs at least 3 sides, got {sides}')
+    x, y = center
+    radius = across_flats / (2 * math.cos(math.pi / sides))
+    angles = (math.tau * i / sides for i in range(sides))
+    polygon(sk, [(x + radius * math.cos(a), y + radius * math.sin(a)) for a in angles])
+
+
 def polygon(sk: Sketch, points: Sequence[tuple[float, float]]) -> None:
     if len(points) < 3:
         raise ValueError(f'polygon needs at least 3 points, got {len(points)}')

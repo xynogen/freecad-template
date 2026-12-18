@@ -74,6 +74,19 @@ Every output is generated from the parts that the build finds; adding a part nee
 - Declare each part's mating points as `Joint(name, origin: Vec3, axis: Direction, up: Direction | None)` class attributes in the part's own frame, the axis pointing out of the part. Place parts in the assembly by pairing joints with `joined(part, mine, to, theirs)`, which turns and moves the part so the joints meet with their axes facing each other. Do not compute a placement from coordinate formulas in the assembly. `joined()` keeps every part on the X, Y, Z axes. Set `up` on both joints when the roll about the joint axis matters: the two ups then point the same way. With `up` on neither, `joined()` picks the roll (a half turn goes about Z, so a part flipped end to end stays upright).
 - Make the build `Report` a frozen dataclass tree, serialised with `asdict`. Do not build reports as `dict[str, Any]`.
 
+# Print-oriented helpers
+
+Choose a helper by how the part sits on the print bed, not by its orientation in the assembly. `PrintRotation.up` gives the direction that points up in the part's own frame.
+
+| Feature in print orientation | Helper | What to check |
+|---|---|---|
+| Upright screw clearance that prints undersized | `partdesign.polyhole(sk, center, across_flats, sides=7)` | Size the inscribed circle to the desired clearance diameter, not the corners. Test the side count and clearance on a coupon. |
+| Horizontal hole without a flat bridge | `geom.teardrop` for a solid cutter, `partdesign.teardrop` for a sketch | Aim the tip along print-up. `flat_top=True` trades the point for a short bridge. |
+| Horizontal hole where fastener fit matters | `partdesign.horihole(sk, center, radius, layer_height, tip_deg=90)` | Horiholes 2 compensates for rounded extrusion edges and has a short flat roof. Match `PRINTER.layer_height.value` in the slicer. `tip_deg` is measured from sketch +X toward print-up. |
+| Counterbore opening toward the bed | `geom.counterbore_bridge(hole_radius, bore_radius, at, direction, layer)` | Cut the extra void along with the bore and through-hole. Put `at` on the transition layer boundary and point `direction` into the through-hole. The slot and square each take one layer. Do not use this for sideways counterbores. |
+
+Check bed fit and mesh validity first. Then review `overhang_mm2` in `out/report.json`: it includes short bridges, so it is not a support verdict. Slice in the exported orientation with support off and inspect the bridge paths. A clean slice does not verify printed screw or insert fit.
+
 # Evidence
 
 - Treat analytic contracts as the required gate: part `check()` methods, the `Fit` table and print-export checks must pass before a change is done.

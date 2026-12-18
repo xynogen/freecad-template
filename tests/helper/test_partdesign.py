@@ -70,6 +70,14 @@ def check_horihole() -> None:
     in_scratch(pad)
 
 
+def check_polyhole() -> None:
+    flats, sides = 3.4, 7
+    expected = 3 * sides * (flats / 2) ** 2 * math.tan(math.pi / sides)
+    got = pad_volume(lambda sk: pd.polyhole(sk, (0, 0), flats))
+    assert abs(got - expected) < VOL, f'polyhole must preserve {flats:g} mm across flats, got volume {got:g}'
+    raises(lambda: pad_volume(lambda sk: pd.polyhole(sk, (0, 0), flats, sides=2)), 'at least 3 sides')
+
+
 def check_block_and_constraints() -> None:
     corners = [(0, 0), (4, 0), (4, 3), (0, 3)]
     square = [Part.LineSegment(V(*corners[i], 0), V(*corners[(i + 1) % 4], 0)) for i in range(4)]
