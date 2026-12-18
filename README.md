@@ -51,8 +51,8 @@ Outputs follow the parts in `src/parts/`. Adding, renaming or removing a part ne
 | `out/3mf/<part>.3mf` | `build` | One per part, on its own, in print orientation, bed-checked and watertight-checked |
 | `out/cad/assembly.FCStd` | `build` | Every copy listed in `ASSEMBLY`, at its position, coloured from its part class |
 | `out/render/*.png` | `render` | Four views of the assembly, no navigation cube |
-| `out/report.json` | `build`, `render` | The `Report`: the project version; per part size, volume, mass, bought items, `Assumed` values, triangle count and mesh tolerance; per placed copy its position and turn; per `FITS` pair its fit and measured gap |
-| `out/build.log` | `build`, `render` | One line per part, warnings, or the traceback |
+| `out/report.json` | `build`, `render` | The `Report`: the project version and overhang limit; per part size, volume, mass, bought items, `Assumed` values, triangle count, mesh tolerance and overhang area; per placed copy its position and turn; per `FITS` pair its fit and measured gap |
+| `out/build.log` | `build`, `render` | One line per part, warnings (such as overhang that needs support), or the traceback |
 
 Pass files to count other meshes: `python3 scripts/count_triangles.py part.3mf`.
 
@@ -87,7 +87,7 @@ The complete form comes first: every solid, hole and pocket. A `SolidPart` build
 
 ```
 src/                 project code (edit this)
-  config.py          printer bed, materials, mesh tolerance
+  config.py          printer bed, layer height, overhang limit, materials, mesh tolerance
   assemblies.py      ASSEMBLY: which parts sit where (by joints); FITS: how they fit
   project.py         hands parts, assembly and printer limits to the framework as one Project
   component/bought/  bought items: spec dataclasses (fasteners.M4) and Bought classes (fasteners.Screw)
@@ -98,9 +98,9 @@ lib/                 framework and helpers; never import from src/
   helper/            the helper library
     cad.py           Protocols for the FreeCAD API this project uses
     dims.py          plain value types: Vec3, Box3, Span, Direction, Joint, Measured, Assumed, ...
-    geom.py          typed shape helpers: box, hole, hexagon, extrude, revolve, loft, sweep, shell, bbox, ...
+    geom.py          typed shape helpers: box, hole, teardrop, counterbore_bridge, extrude, revolve, loft, shell, ...
     pattern.py       linear, grid, polar, holes_at, mirrored
-    partdesign.py    PartDesign and constrained-sketch helpers (rectangle, polygon, rounded_rect, slot)
+    partdesign.py    PartDesign and constrained-sketch helpers (rectangle, polygon, rounded_rect, slot, teardrop)
     finish.py        Fillet, Chamfer and finish()
     expect.py        named geometry assertions used in check()
 reference/           source sheets for bought-part sizes (ISO 4762 screws)
@@ -131,10 +131,23 @@ Each helper takes the project's types (`Box3`, `Vec3`, `Direction`, `Span`) and 
 | Fillet, chamfer | `Fillet`, `Chamfer`, `finish` (`helper/finish.py`) | `makeFillet`, `makeChamfer` | applied to the complete form; edge count asserted |
 | Edge selection | `FlatEdges(name, count, z, width)` (`helper/geom.py`) | `Edge.BoundBox` | edges at a height, optionally one outline picked by its X width |
 | Arrays and mirror | `linear`, `grid`, `polar`, `holes_at`, `mirrored` (`helper/pattern.py`) | `translated`, `rotate`, `mirror` | plain shapes to fuse or cut once |
-| Sketch profiles | `polygon`, `rounded_rect`, `slot`, `block` (`helper/partdesign.py`) | `Sketcher.Constraint` | fully constrained; `check_constrained` names the sketch |
+| Sketch profiles | `polygon`, `rounded_rect`, `slot`, `teardrop`, `block` (`helper/partdesign.py`) | `Sketcher.Constraint` | fully constrained; `check_constrained` names the sketch |
+| Horizontal hole without support | `teardrop(radius, depth, at, direction, up, flat_top)` (`helper/geom.py`) | `Part.Arc`, `Face.extrude` | two 45 deg tangents to a tip at `up` (pass `cls.rotation.up`); `flat_top` keeps the true hole height |
+| Counterbore facing the bed | `counterbore_bridge(hole_radius, bore_radius, at, direction, layer)` | `makeBox`, `makeCylinder` | two one-layer steps (slot, then square) so the hole starts on bridges, not in mid-air |
 | Fits | `expect.fit(a, shape_a, b, shape_b, fit)` | `common` (skipped when bounding boxes are apart), `distToShape` | one `Fit` (`Disjoint`, `Touch`, `Clear(gap)`, `InsideBox`) per pair |
 | Checks | `expect.*` (`helper/expect.py`) | `isInside`, `common`, `distToShape`, mesh checks | message names the point, axis or overlap |
 | 3MF export | `output.three_mf` | `MeshPart`, `Mesh` | print orientation, bed fit (`config.PRINTER`), watertight check |
+| Overhang check | `output.overhang_area(mesh, max_overhang_deg)` | `Mesh.Facets` | downward area past the limit, off the bed; `build` reports it and warns |
+
+### Print without support
+
+`build` meshes each part in print orientation and adds up the downward faces steeper than `PRINTER.max_overhang_deg` (45 deg from vertical by default). The area is `overhang_mm2` in `out/report.json`, and `out/build.log` warns when it is not zero. It is a warning, not a failure: a short bridge counts too. Fix the model where it can:
+
+- Horizontal hole: `teardrop` (`geom` for a `SolidPart`, `partdesign` for a sketch). Aim the tip at `cls.rotation.up`, the part direction that is up on the bed. Use `flat_top=True` where a shaft must touch the top.
+- Counterbore or nut pocket that opens toward the bed: cut `counterbore_bridge` with it, at the step, with `PRINTER.layer_height` as `layer`. Put the step on a layer boundary.
+- Lower edge: a 45 deg `Chamfer`, not a `Fillet`.
+
+Confirm in the slicer: the check proves the geometry, not the print.
 
 Before you write a new helper, check what FreeCAD already has (`AGENTS.md`). Add a helper only when it adds a type, a validation or a clearer error.
 
@@ -151,7 +164,7 @@ Before you write a new helper, check what FreeCAD already has (`AGENTS.md`). Add
 `src/parts/bracket.py` is a printed L bracket fastened with ISO 4762 M4 screws. It shows:
 
 - bought-part sizes from `fasteners.M4` (`component/bought/fasteners.py`), copied from `reference/ISO_4762_Socket_Head_Cap_Screws_ref.txt` and tagged `Assumed` with their source; the screw itself is a `fasteners.Screw(M4, length)`, a `Bought` with a `name` (`M4x10`) and a ghost `shape()`
-- `form()` as the complete form, a PartDesign Body: two pads, two counterbored M4 holes in the base, one clearance hole in the upright
+- `form()` as the complete form, a PartDesign Body: two pads, two counterbored M4 holes in the base, one teardrop clearance hole in the upright, so it prints without support
 - `features` applied after: an inside-corner fillet and edge-break chamfers
 - a `check()` that pairs each feature with the space around it, with probe points derived from the feature sizes, and checks that each screw ghost (`Seated` in `bought()`) sits in its counterbore without touching the bracket
 
