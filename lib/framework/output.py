@@ -1,6 +1,7 @@
 """Write build outputs: FreeCAD documents and print-oriented, watertight 3MFs. Colour and grouping live here only.
 Outputs are regenerated on every build; each file is written to a temp name first, so a failed build keeps the old one."""
 
+import math
 import os
 from pathlib import Path
 from typing import cast
@@ -18,6 +19,8 @@ from helper.geom import bbox
 ASSEMBLY_DOC = 'Assembly'
 BOUGHT_COLOR = Rgb(0.6, 0.6, 0.6)
 BOUGHT_TRANSPARENCY = Transparency(50)
+# 3MF stores coordinates as rounded text: a facet this close to z = 0 lies on the bed.
+ON_BED_MM = 1e-3
 
 
 def prune(folder: Path, keep: set[str]) -> None:
@@ -72,8 +75,8 @@ def in_print_orientation(shape: Shape, rotation: PrintRotation) -> Shape:
     return printed
 
 
-def three_mf(shape: Shape, path: Path, tolerance: float, rotation: PrintRotation, bed: Box3) -> int:
-    """Export `shape` in print orientation as a watertight 3MF meshed to `tolerance` mm; return its triangle count.
+def three_mf(shape: Shape, path: Path, tolerance: float, rotation: PrintRotation, bed: Box3) -> TriMesh:
+    """Export `shape` in print orientation as a watertight 3MF meshed to `tolerance` mm; return the mesh as written.
     Fails if it exceeds `bed`."""
     printed = in_print_orientation(shape, rotation)
     expect.fits_bed(path.name, printed, bed)
@@ -84,4 +87,11 @@ def three_mf(shape: Shape, path: Path, tolerance: float, rotation: PrintRotation
     mesh = cast(TriMesh, Mesh.Mesh(str(temp)))
     expect.watertight(path.name, mesh)
     os.replace(temp, path)
-    return mesh.CountFacets
+    return mesh
+
+
+def overhang_area(mesh: TriMesh, max_overhang_deg: float) -> float:
+    """mm2 of downward faces steeper than `max_overhang_deg` from vertical, off the bed, in a print-oriented mesh: what
+    needs support or a bridge. A 45 degree chamfer at a 45 degree limit counts as none."""
+    limit = math.sin(math.radians(max_overhang_deg)) + 1e-6
+    return sum(f.Area for f in mesh.Facets if -f.Normal.z > limit and max(p[2] for p in f.Points) > ON_BED_MM)

@@ -14,6 +14,7 @@ from helper.geom import (
     FlatEdges,
     bbox,
     box,
+    counterbore_bridge,
     disc,
     distance,
     hole,
@@ -26,6 +27,7 @@ from helper.geom import (
     rounded_box,
     shell,
     sweep,
+    teardrop,
 )
 
 VOL = 1e-3
@@ -81,6 +83,36 @@ def check_profiles() -> None:
     path = cast(Wire, Part.Wire([Part.makeLine(V(0, 0, 0), V(0, 0, 5))]))
     rod = sweep(disc(ORIGIN, 1).OuterWire, path)
     assert abs(rod.Volume - math.pi * 5) < 0.01, f'sweep: r1 x 5 rod, got {rod.Volume:g}'
+
+
+def check_support_free() -> None:
+    r = 2.0
+    pointed = 3 * math.pi * r**2 / 4 + r**2
+    drop = teardrop(r, 5, ORIGIN, Direction.X_POS, Direction.Z_POS)
+    assert abs(drop.Volume - 5 * pointed) < 0.01, f'teardrop: 3/4 circle plus an r x r square, got {drop.Volume:g}'
+    expect.extent('teardrop', drop, Box3(Span(0, 5), Span(-r, r), Span(-r, r * math.sqrt(2))))
+    flat = teardrop(r, 5, ORIGIN, Direction.X_POS, Direction.Z_POS, flat_top=True)
+    clipped = pointed - (r * (math.sqrt(2) - 1)) ** 2
+    assert abs(flat.Volume - 5 * clipped) < 0.01, f'teardrop: flat top drops the tip triangle, got {flat.Volume:g}'
+    expect.extent('flat teardrop', flat, Box3(Span(0, 5), Span(-r, r), Span(-r, r)))
+    sideways = teardrop(r, 5, Vec3(0, 0, 10), Direction.Z_NEG, Direction.Y_NEG)
+    expect.extent('teardrop down Z, tip -Y', sideways, Box3(Span(-r, r), Span(-r * math.sqrt(2), r), Span(5, 10)))
+    raises(lambda: teardrop(r, 5, ORIGIN, Direction.X_POS, Direction.X_NEG), 'must be across its direction')
+
+    hole_r, bore_r, layer = 2.0, 4.0, 0.2
+    strip = 2 * (hole_r * math.sqrt(bore_r**2 - hole_r**2) + bore_r**2 * math.asin(hole_r / bore_r))
+    bridge = counterbore_bridge(hole_r, bore_r, ORIGIN, Direction.Z_POS, layer)
+    expected = layer * (strip + (2 * hole_r) ** 2)
+    assert abs(bridge.Volume - expected) < VOL, f'counterbore_bridge: slot layer + square layer, got {bridge.Volume:g}'
+    expect.extent('bridge', bridge, Box3(Span(-bore_r, bore_r), Span(-hole_r, hole_r), Span(0, 2 * layer)))
+    mid = (hole_r + bore_r) / 2
+    expect.solid('layer 1 cuts a slot along X', bridge, Vec3(mid, 0, layer / 2))
+    expect.void('layer 1 keeps the bridges beside the slot', bridge, Vec3(0, mid, layer / 2))
+    expect.solid('layer 2 cuts the square corner', bridge, Vec3(0.9 * hole_r, 0.9 * hole_r, 1.5 * layer))
+    expect.void('layer 2 bridges across the slot', bridge, Vec3(mid, 0, 1.5 * layer))
+    down = counterbore_bridge(hole_r, bore_r, Vec3(0, 0, 3), Direction.Z_NEG, layer)
+    assert abs(bbox(down).z.lo - (3 - 2 * layer)) < VOL, 'counterbore_bridge follows its direction'
+    raises(lambda: counterbore_bridge(4, 2, ORIGIN, Direction.Z_POS, layer), '0 < hole_radius < bore_radius')
 
 
 def check_shell() -> None:

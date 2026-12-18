@@ -97,6 +97,11 @@ class PrintRotation(Enum):
     def degrees(self) -> float:
         return self.value[1]
 
+    @property
+    def up(self) -> Direction:
+        """The direction in the part's own frame that points up (+Z) on the bed: where a teardrop's tip must face."""
+        return Turn(Direction(self.axis), -self.degrees).direction(Direction.Z_POS)
+
 
 @dataclass(frozen=True)
 class Joint:

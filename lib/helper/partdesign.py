@@ -1,3 +1,4 @@
+import itertools
 import math
 from collections.abc import Callable, Sequence
 from typing import Literal, TypeVar, cast
@@ -52,14 +53,54 @@ def rectangle(sk: Sketch, x: Span, y: Span) -> None:
 def circle(sk: Sketch, center: tuple[float, float], radius: float) -> None:
     if radius <= 0:
         raise ValueError(f'circle needs radius > 0, got {radius:g}')
-    x, y = center
-    index = sk.addGeometry(Part.Circle(V(x, y, 0), V(0, 0, 1), radius), False)
+    index = sk.addGeometry(Part.Circle(V(*center, 0), V(0, 0, 1), radius), False)
     sk.addConstraint(Sketcher.Constraint('Radius', index, radius))
+    _fix_center(sk, index, center)
+
+
+def _fix_center(sk: Sketch, index: int, center: tuple[float, float]) -> None:
+    x, y = center
     if x == 0 and y == 0:
         sk.addConstraint(Sketcher.Constraint('Coincident', index, 3, -1, 1))
     else:
         sk.addConstraint(Sketcher.Constraint('DistanceX', index, 3, float(x)))
         sk.addConstraint(Sketcher.Constraint('DistanceY', index, 3, float(y)))
+
+
+def teardrop(
+    sk: Sketch, center: tuple[float, float], radius: float, tip_deg: float = 90, flat_top: bool = False
+) -> None:
+    """A circle whose top rises in two 45 degree tangents to a point at `tip_deg` from sketch +X (90 is sketch +Y).
+    Aim the tip at the part's `rotation.up` so a horizontal hole prints without support; `flat_top` cuts the point
+    level with the circle."""
+    if radius <= 0:
+        raise ValueError(f'teardrop needs radius > 0, got {radius:g}')
+    cx, cy = center
+
+    def polar(offset_deg: float, distance: float) -> tuple[float, float]:
+        a = math.radians(tip_deg + offset_deg)
+        return (cx + distance * math.cos(a), cy + distance * math.sin(a))
+
+    if flat_top:
+        slant = radius / math.cos(math.radians(22.5))
+        corners, headings = [polar(-22.5, slant), polar(22.5, slant)], [45, 90, 135]
+    else:
+        corners, headings = [polar(0, radius * math.sqrt(2))], [45, 135]
+    path = [polar(-45, radius), *corners, polar(45, radius)]
+    arc = _arc(sk, cx, cy, radius, tip_deg + 45, tip_deg + 315)
+    lines = [sk.addGeometry(Part.LineSegment(V(*a, 0), V(*b, 0)), False) for a, b in itertools.pairwise(path)]
+    sk.addConstraint(
+        [
+            Sketcher.Constraint('Tangent', arc, 2, lines[0], 1),
+            Sketcher.Constraint('Tangent', lines[-1], 2, arc, 1),
+            *(Sketcher.Constraint('Coincident', a, 2, b, 1) for a, b in itertools.pairwise(lines)),
+            *(Sketcher.Constraint('Angle', line, math.radians(tip_deg + h)) for line, h in zip(lines, headings)),
+            Sketcher.Constraint('Radius', arc, radius),
+        ]
+    )
+    if flat_top:
+        sk.addConstraint(Sketcher.Constraint('Distance', arc, 3, lines[1], radius))
+    _fix_center(sk, arc, center)
 
 
 def block(sk: Sketch, geometries: Sequence[object]) -> None:

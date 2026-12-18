@@ -1,3 +1,4 @@
+import itertools
 import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -6,7 +7,7 @@ from typing import TypeVar, cast
 import Part
 
 from helper.cad import Edge, Face, Shape, Wire, vector
-from helper.dims import ORIGIN, Box3, Direction, Span, Vec3
+from helper.dims import ORIGIN, Box3, Direction, Span, Turn, Vec3, align
 
 TOL = 1e-6
 
@@ -59,6 +60,50 @@ def hole(radius: float, depth: float, at: Vec3, direction: Direction) -> Shape:
     if radius <= 0 or depth <= 0:
         raise ValueError(f'hole needs radius and depth > 0, got {radius:g}, {depth:g}')
     return cast(Shape, Part.makeCylinder(radius, depth, vector(at), vector(direction)))
+
+
+def _placed(shape: Shape, turn: Turn, at: Vec3) -> Shape:
+    return shape.rotated(vector(ORIGIN), vector(turn.axis), turn.degrees).translated(vector(at))
+
+
+def teardrop(
+    radius: float, depth: float, at: Vec3, direction: Direction, up: Direction, flat_top: bool = False
+) -> Shape:
+    """A `hole` whose top rises in two 45 degree tangents to a point toward `up`, so a horizontal hole prints without
+    support. Pass the part's `rotation.up`. `flat_top` cuts the point level with the circle: a bridge of 0.83 r."""
+    if radius <= 0 or depth <= 0:
+        raise ValueError(f'teardrop needs radius and depth > 0, got {radius:g}, {depth:g}')
+    if up in (direction, -direction):
+        raise ValueError(f'teardrop up {up.name} must be across its direction {direction.name}')
+    s = radius / math.sqrt(2)
+    left, right = Vec3(-s, s, 0), Vec3(s, s, 0)
+    if flat_top:
+        f = radius * (math.sqrt(2) - 1)
+        top = [Vec3(-f, radius, 0), Vec3(f, radius, 0)]
+    else:
+        top = [Vec3(0, radius * math.sqrt(2), 0)]
+    corners = [left, *top, right]
+    arc = Part.Arc(vector(right), vector(Vec3(0, -radius, 0)), vector(left)).toShape()
+    lines = [Part.makeLine(vector(a), vector(b)) for a, b in itertools.pairwise(corners)]
+    drop = cast(Face, Part.Face(Part.Wire([arc, *lines]))).extrude(vector(Direction.Z_POS * depth))
+    return _placed(drop, align(Direction.Z_POS, -direction, up=(Direction.Y_POS, up)), at)
+
+
+def counterbore_bridge(hole_radius: float, bore_radius: float, at: Vec3, direction: Direction, layer: float) -> Shape:
+    """Extra void for a counterbore that opens toward the bed: one layer as a slot as wide as the hole, then one layer as
+    a square, so the step prints as two short bridges instead of loops in mid-air. Cut it with the counterbore and hole.
+    `at` is the step centre, `direction` points from the counterbore into the hole; put the step on a layer boundary."""
+    if not 0 < hole_radius < bore_radius:
+        raise ValueError(
+            f'counterbore_bridge needs 0 < hole_radius < bore_radius, got {hole_radius:g}, {bore_radius:g}'
+        )
+    if layer <= 0:
+        raise ValueError(f'counterbore_bridge needs layer > 0, got {layer:g}')
+    r, b = hole_radius, bore_radius
+    bore = hole(b, layer, ORIGIN, Direction.Z_POS)
+    slot = box(Box3(Span(-b, b), Span(-r, r), Span(0, layer))).common(bore)
+    square = box(Box3(Span(-r, r), Span(-r, r), Span(layer, 2 * layer)))
+    return _placed(slot.fuse(square).removeSplitter(), align(Direction.Z_POS, -direction), at)
 
 
 def rounded_box(region: Box3, radius: float, axis: Direction = Direction.Z_POS) -> Shape:

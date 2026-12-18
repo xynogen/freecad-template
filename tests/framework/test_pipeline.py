@@ -16,7 +16,7 @@ from framework.solid import SolidPart
 from helper import expect
 from helper.cad import Shape
 from helper.dims import NO_TURN, Box3, Direction, Joint, Material, PrintRotation, Rgb, Span, Touch, Turn, Vec3
-from helper.geom import bbox, box
+from helper.geom import bbox, box, outer_edges
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -90,11 +90,24 @@ def check_contract() -> None:
         assert abs(obj.Shape.Volume - 8) < 1e-6, 'SolidPart.add_to holds the built shape'
     finally:
         App.closeDocument(doc.Name)
-    report = pipeline.part_report(Sized, Sized.shape(Size(2)), Size(2), ROOT, None, 0.1)
+    report = pipeline.part_report(Sized, Sized.shape(Size(2)), Size(2), ROOT, None, 0.1, 8.0)
+    assert report.overhang_mm2 == 8.0, f'report keeps the overhang area, got {report.overhang_mm2}'
     assert report.mesh_tolerance_mm == 0.1, f'report keeps the mesh tolerance used, got {report.mesh_tolerance_mm}'
     assert report.kind == 'SolidPart', f'report names the part kind, got {report.kind}'
     assert report.size_mm == (2, 2, 2), f'report size comes from the shape, got {report.size_mm}'
     assert report.source == 'tests/framework/test_pipeline.py', f'report names the source file, got {report.source}'
+
+    def overhang(name: str, shape: Shape) -> float:
+        mesh = output.three_mf(shape, ROOT / 'out' / 'test-cad' / f'{name}.3mf', 0.05, PrintRotation.NONE, bed)
+        return output.overhang_area(mesh, 45)
+
+    bed = project.PROJECT.bed
+    stem = box(Box3(Span(0, 2), Span(0, 2), Span(0, 4)))
+    tee = stem.fuse(box(Box3(Span(-2, 4), Span(0, 2), Span(4, 5)))).removeSplitter()
+    assert abs(overhang('tee', tee) - 8) < 1e-3, 'overhang: the T top underside minus the stem, 6 x 2 - 2 x 2 mm2'
+    cube = box(Box3(Span(0, 4), Span(0, 4), Span(0, 4)))
+    chamfered = cube.makeChamfer(1, outer_edges(cube, Direction.Z_NEG, 0))
+    assert overhang('chamfered', chamfered) == 0, 'overhang: a 45 deg chamfer and the bed face count as none'
 
     version = project.PROJECT.version
     assert re.fullmatch(r'\d+\.\d+\.\d+', version), f'pyproject.toml version must be MAJOR.MINOR.PATCH, got {version!r}'

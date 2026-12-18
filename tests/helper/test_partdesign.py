@@ -45,6 +45,15 @@ def check_sketches() -> None:
     assert abs(pad_volume(lambda sk: pd.polygon(sk, triangle)) - 3 * 30) < VOL, 'polygon area'
     raises(lambda: pd.rounded_rect(None, Span(0, 4), Span(0, 4), 2), 'under half the shorter side')  # ty: ignore[invalid-argument-type]
 
+    r = 2.0
+    pointed = 3 * (3 * math.pi * r**2 / 4 + r**2)
+    for center, tip in (((0, 0), 90), ((5, 3), 90), ((5, 3), 0), ((-4, 1), 270)):
+        got = pad_volume(lambda sk, c=center, t=tip: pd.teardrop(sk, c, r, t))
+        assert abs(got - pointed) < 0.01, f'teardrop at {center}, tip {tip} deg: area, got {got / 3:g}'
+    flat = pointed - 3 * (r * (math.sqrt(2) - 1)) ** 2
+    got = pad_volume(lambda sk: pd.teardrop(sk, (5, 3), r, 90, flat_top=True))
+    assert abs(got - flat) < 0.01, f'flat teardrop area, got {got / 3:g}'
+
 
 def check_block_and_constraints() -> None:
     corners = [(0, 0), (4, 0), (4, 3), (0, 3)]

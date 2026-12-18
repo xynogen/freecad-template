@@ -14,4 +14,5 @@ PROJECT = Project(
     fits=assemblies.FITS,
     bed=C.PRINTER.bed,
     mesh_tolerance=C.MESH_TOLERANCE.value,
+    max_overhang_deg=C.PRINTER.max_overhang_deg.value,
 )

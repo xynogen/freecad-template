@@ -135,9 +135,16 @@ class DocumentObject(Protocol):
     Placement: Placement
 
 
+class Facet(Protocol):
+    Normal: Vector
+    Area: float
+    Points: list[tuple[float, float, float]]
+
+
 class TriMesh(Protocol):
     CountFacets: int
     BoundBox: BoundBox
+    Facets: list[Facet]
 
     def isSolid(self) -> bool: ...
     def hasNonManifolds(self) -> bool: ...

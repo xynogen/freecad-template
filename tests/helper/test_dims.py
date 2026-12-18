@@ -70,6 +70,15 @@ def check_dims() -> None:
     assert PrintRotation.Y_NEG_90.axis == (0, 1, 0), 'Y_NEG_90 turns about Y'
     assert PrintRotation.Y_NEG_90.degrees == -90, 'Y_NEG_90 turns back a quarter turn'
     assert PrintRotation.NONE.degrees == 0, 'NONE does not turn'
+    ups = {r.name: r.up for r in PrintRotation}
+    assert ups == {
+        'NONE': Direction.Z_POS,
+        'X_180': Direction.Z_NEG,
+        'Y_90': Direction.X_NEG,
+        'Y_NEG_90': Direction.X_POS,
+    }, f'PrintRotation.up is the part direction that ends up +Z, got {ups}'
+    for r in PrintRotation:
+        assert Turn(Direction(r.axis), r.degrees).direction(r.up) is Direction.Z_POS, f'{r.name}: up must turn to +Z'
 
     joint = Joint('shaft', a, Direction.Z_POS)
     assert joint.origin == a, 'Joint keeps its origin'

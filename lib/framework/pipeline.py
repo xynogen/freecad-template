@@ -31,6 +31,7 @@ class Project:
     fits: Fits
     bed: Box3
     mesh_tolerance: float
+    max_overhang_deg: float
 
     @property
     def out(self) -> Path:
@@ -172,6 +173,8 @@ class PartReport:
     assumed: tuple[str, ...]
     triangles: int | None
     mesh_tolerance_mm: float | None
+    # Downward area past the project's max_overhang_deg in print orientation: needs support or a bridge.
+    overhang_mm2: float | None
 
 
 @dataclass(frozen=True)
@@ -185,6 +188,7 @@ class PlacedReport:
 @dataclass(frozen=True)
 class Report:
     version: str
+    max_overhang_deg: float
     parts: tuple[PartReport, ...]
     assembly: tuple[PlacedReport, ...]
     fits: tuple[FitReport, ...]
@@ -206,7 +210,13 @@ def assumed_in(cls: type[AnyPart]) -> tuple[str, ...]:
 
 
 def part_report(
-    cls: type[AnyPart], shape: Shape, inp: object, root: Path, triangles: int | None, mesh_tolerance: float | None
+    cls: type[AnyPart],
+    shape: Shape,
+    inp: object,
+    root: Path,
+    triangles: int | None,
+    mesh_tolerance: float | None,
+    overhang_mm2: float | None,
 ) -> PartReport:
     kind = next(base.__name__ for base in cls.__mro__[1:] if base.__module__.startswith('framework.'))
     return PartReport(
@@ -225,6 +235,7 @@ def part_report(
         assumed=assumed_in(cls),
         triangles=triangles,
         mesh_tolerance_mm=mesh_tolerance,
+        overhang_mm2=None if overhang_mm2 is None else round(overhang_mm2, 1),
     )
 
 
@@ -241,11 +252,14 @@ def build(project: Project, outputs: bool = True, only: str | None = None) -> Re
     )
 
     triangles: dict[str, int] = {}
+    overhangs: dict[str, float] = {}
     if outputs:
         out = project.out
         for name, (cls, shape) in parts_built.items():
             path = out / '3mf' / f'{name}.3mf'
-            triangles[name] = output.three_mf(shape, path, mesh_tolerance(cls, project), cls.rotation, project.bed)
+            mesh = output.three_mf(shape, path, mesh_tolerance(cls, project), cls.rotation, project.bed)
+            triangles[name] = mesh.CountFacets
+            overhangs[name] = output.overhang_area(mesh, project.max_overhang_deg)
         document = 'assembly' if only is None else only
         output.assembly(placed, ghosts, out / 'cad' / f'{document}.FCStd')
         if only is None:
@@ -253,6 +267,7 @@ def build(project: Project, outputs: bool = True, only: str | None = None) -> Re
             output.prune(out / 'cad', {f'{document}.FCStd'})
     return Report(
         version=project.version,
+        max_overhang_deg=project.max_overhang_deg,
         parts=tuple(
             part_report(
                 cls,
@@ -261,6 +276,7 @@ def build(project: Project, outputs: bool = True, only: str | None = None) -> Re
                 project.root,
                 triangles.get(name),
                 mesh_tolerance(cls, project) if outputs else None,
+                overhangs.get(name),
             )
             for name, (cls, shape) in parts_built.items()
         ),

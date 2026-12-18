@@ -36,4 +36,9 @@ for part in report.parts:
     size = ' x '.join(f'{v:g}' for v in part.size_mm)
     mesh = f'{part.triangles} triangles at {part.mesh_tolerance_mm:g} mm' if part.mesh_tolerance_mm else 'no mesh'
     print(f'{part.name}: {size} mm, {part.volume_mm3:g} mm3, {part.mass_g:g} g, {mesh}')
+    if part.overhang_mm2:
+        print(
+            f'warning: {part.name} has {part.overhang_mm2:g} mm2 of downward face past {report.max_overhang_deg:g} deg'
+            ' from vertical: it needs support or a bridge (teardrop, counterbore_bridge, 45 deg chamfer)'
+        )
 print(f'report: {REPORT.relative_to(ROOT)}')

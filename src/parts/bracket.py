@@ -1,5 +1,6 @@
 """Reference part: printed L bracket fastened with ISO 4762 M4 screws (component/bought/fasteners), modelled as a PartDesign Body.
-Base: two counterbored holes, screw heads sit below the top face. Upright: one clearance hole. Copy this file for a new part."""
+Base: two counterbored holes, screw heads sit below the top face. Upright: one teardrop clearance hole, so it prints
+without support. Copy this file for a new part."""
 
 from dataclasses import dataclass
 from typing import ClassVar
@@ -131,7 +132,8 @@ class Bracket(BodyPart[None]):
         pd.feature(owner, shanks, 'Pocket', 'Shanks', T, Type='ThroughAll', Refine=True)
         pd.feature(owner, counterbores, 'Pocket', 'Counterbores', POCKET.depth, Refine=True)
         upright_hole = pd.sketch_yz(owner, 'UprightHoleSketch', U)
-        pd.circle(upright_hole, (UPRIGHT_HOLE.y, UPRIGHT_HOLE.z), SCREW.clearance_radius)
+        # Sketch +Y is world +Z here: the tip faces the print-up direction that check() asserts.
+        pd.teardrop(upright_hole, (UPRIGHT_HOLE.y, UPRIGHT_HOLE.z), SCREW.clearance_radius)
         pd.feature(owner, upright_hole, 'Pocket', 'UprightHole', U, Type='ThroughAll', Refine=True)
         return owner
 
@@ -155,6 +157,10 @@ class Bracket(BodyPart[None]):
             expect.void(f'hole {i} counterbore', shape, Vec3(p.x + ledge, p.y, T - POCKET.depth / 2))
             expect.solid(f'hole {i} wall around counterbore', shape, Vec3(p.x, p.y + side_wall, T - POCKET.depth / 2))
         expect.void('upright hole', shape, UPRIGHT_HOLE + Vec3(U / 2, 0, 0))
+        assert cls.rotation.up is Direction.Z_POS, f'{cls.name}: the upright hole teardrop must point print-up'
+        tip = SCREW.clearance_radius * 2**0.5
+        expect.void('upright hole teardrop', shape, UPRIGHT_HOLE + Vec3(U / 2, 0, 0.9 * tip))
+        expect.solid('upright above teardrop tip', shape, UPRIGHT_HOLE + Vec3(U / 2, 0, 1.1 * tip))
         above_hole = (SCREW.clearance_radius + H / 2) / 2
         expect.solid('upright beside hole', shape, UPRIGHT_HOLE + Vec3(U / 2, 0, above_hole))
         # A fillet of radius r fills the corner to r / 5 along the diagonal and leaves r / 2 empty.
