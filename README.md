@@ -144,10 +144,11 @@ Each helper takes the project's types (`Box3`, `Vec3`, `Direction`, `Span`) and 
 `build` meshes each part in print orientation and adds up the downward faces steeper than `PRINTER.max_overhang_deg` (45 deg from vertical by default). The area is `overhang_mm2` in `out/report.json`, and `out/build.log` warns when it is not zero. It is a warning, not a failure: a short bridge counts too. Fix the model where it can:
 
 - Horizontal hole: `teardrop` (`geom` for a `SolidPart`, `partdesign` for a sketch). Aim the tip at `cls.rotation.up`, the part direction that is up on the bed. Use `flat_top=True` where a shaft must touch the top.
+- For a horizontal hole that needs closer fit, use [`partdesign.horihole`](https://hydraraptor.blogspot.com/2020/07/horiholes-2.html) with `PRINTER.layer_height.value`. It compensates for rounded extrusion edges and closes with a short flat bridge. Aim `tip_deg` (measured from sketch +X) along print-up. Match the fixed layer height in the slicer; use a pointed `teardrop` if you need no flat roof or don't want the geometry tied to layer height. Leave upright holes round unless there is a separate fit issue.
 - Counterbore or nut pocket that opens toward the bed: cut `counterbore_bridge` with it, at the step, with `PRINTER.layer_height` as `layer`. Put the step on a layer boundary.
 - Lower edge: a 45 deg `Chamfer`, not a `Fillet`.
 
-Confirm in the slicer: the check proves the geometry, not the print.
+Overhang area alone cannot tell whether a feature needs support: it counts short bridges and features the slicer may already handle. Slice in the exported orientation with support off and inspect the bridge paths before deciding. A warning-free slice still does not verify screw or heat-set insert fit; use a printed coupon for that.
 
 Before you write a new helper, check what FreeCAD already has (`AGENTS.md`). Add a helper only when it adds a type, a validation or a clearer error.
 

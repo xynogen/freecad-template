@@ -8,9 +8,10 @@ import FreeCAD as App
 import Part
 from support import raises
 
+from helper import expect
 from helper import partdesign as pd
 from helper.cad import Body, Document, Sketch, V
-from helper.dims import Span
+from helper.dims import Box3, Span, Vec3
 
 VOL = 1e-3
 
@@ -53,6 +54,20 @@ def check_sketches() -> None:
     flat = pointed - 3 * (r * (math.sqrt(2) - 1)) ** 2
     got = pad_volume(lambda sk: pd.teardrop(sk, (5, 3), r, 90, flat_top=True))
     assert abs(got - flat) < 0.01, f'flat teardrop area, got {got / 3:g}'
+
+
+def check_horihole() -> None:
+    def pad(owner: Body) -> float:
+        sk = pd.sketch(owner, 'Horihole', 0)
+        pd.horihole(sk, (5, 3), 2, 0.2, tip_deg=0)
+        shape = pd.feature(owner, sk, 'Pad', 'Pad', 3).Shape
+        bottom = math.sqrt(2.1**2 - 0.1**2)
+        expect.extent('rotated horihole', shape, Box3(Span(5 - bottom, 7.1), Span(1, 5), Span(0, 3)))
+        expect.solid('flat roof near the side of the bridge', shape, Vec3(7.08, 3.65, 1))
+        expect.void('space beyond the flat roof', shape, Vec3(7.12, 3, 1))
+        return shape.Volume
+
+    in_scratch(pad)
 
 
 def check_block_and_constraints() -> None:

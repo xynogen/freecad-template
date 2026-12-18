@@ -7,7 +7,7 @@ import FreeCAD as App
 import Part
 import Sketcher
 
-from helper.cad import Body, Document, DocumentObject, Edge, Feature, Shape, Sketch, V
+from helper.cad import Body, Document, DocumentObject, Edge, Feature, Shape, Sketch, V, Vector
 from helper.dims import Span
 
 Obj = TypeVar('Obj', bound=DocumentObject)
@@ -106,6 +106,41 @@ def teardrop(
 def block(sk: Sketch, geometries: Sequence[object]) -> None:
     for geometry in geometries:
         sk.addConstraint(Sketcher.Constraint('Block', sk.addGeometry(geometry, False)))
+
+
+def horihole(sk: Sketch, center: tuple[float, float], radius: float, layer_height: float, tip_deg: float = 90) -> None:
+    """Flat-roof Horiholes 2 with rounded extrusion-edge compensation; aim tip_deg along print up."""
+    if not (math.isfinite(radius) and radius > 0 and math.isfinite(layer_height) and layer_height > 0):
+        raise ValueError('horihole needs a finite positive radius and layer height')
+    if not math.isfinite(tip_deg):
+        raise ValueError('horihole tip angle must be finite')
+    edge = layer_height / 2
+    corrected = radius + edge
+    half_roof = corrected * (math.sqrt(2) - 1) - edge
+    if half_roof <= 0:
+        raise ValueError('horihole radius is too small for the layer height')
+    phase = math.radians(tip_deg) - math.pi
+    c, s = math.cos(phase), math.sin(phase)
+    cx, cy = center
+
+    def point(x: float, y: float) -> Vector:
+        return V(cx + x * c - y * s, cy + x * s + y * c, 0)
+
+    angle = math.asin(edge / corrected)
+    lower = Part.Circle(point(0, edge), V(0, 0, 1), corrected)
+    upper = Part.Circle(point(0, -edge), V(0, 0, 1), corrected)
+    roof_lo, roof_hi = point(-corrected, -half_roof), point(-corrected, half_roof)
+    tangent = corrected / math.sqrt(2)
+    block(
+        sk,
+        (
+            Part.ArcOfCircle(lower, phase - 3 * math.pi / 4, phase - angle),
+            Part.ArcOfCircle(upper, phase + angle, phase + 3 * math.pi / 4),
+            Part.LineSegment(point(-tangent, tangent - edge), roof_hi),
+            Part.LineSegment(roof_hi, roof_lo),
+            Part.LineSegment(roof_lo, point(-tangent, -tangent + edge)),
+        ),
+    )
 
 
 def polygon(sk: Sketch, points: Sequence[tuple[float, float]]) -> None:
