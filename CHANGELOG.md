@@ -4,6 +4,11 @@ Semantic versioning: while the version is 0.x, a breaking change bumps the minor
 `pyproject.toml`; each release is tagged `v<version>`. A project copied from this template can compare its version with
 the template's to see which framework changes it lacks.
 
+## 0.4.2
+
+- Add `partdesign.polyhole()` for upright screw clearance holes sized across the flats.
+- Explain when to use polyholes, teardrops, Horiholes, and counterbore bridges in `README.md` and `AGENTS.md`.
+
 ## 0.4.1
 
 Added:
