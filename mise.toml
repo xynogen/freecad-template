@@ -25,6 +25,10 @@ run = 'scripts/headless.sh scripts/render.py out/build.log'
 description = "Count triangles in the 3MF/OBJ files in out/ (plain Python)"
 run = "python3 scripts/count_triangles.py"
 
+[tasks.overhang]
+description = "Print each part's overhang area (mm2 past max_overhang_deg) from out/report.json (plain Python)"
+run = "python3 scripts/overhang.py"
+
 [tasks.test]
 description = "Value-type tests only (tests/helper/test_dims.py, the one file that needs no FreeCAD); test-cad runs every test"
 run = "uv run --no-project tests/helper/test_dims.py"
