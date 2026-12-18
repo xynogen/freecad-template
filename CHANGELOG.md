@@ -4,6 +4,17 @@ Semantic versioning: while the version is 0.x, a breaking change bumps the minor
 `pyproject.toml`; each release is tagged `v<version>`. A project copied from this template can compare its version with
 the template's to see which framework changes it lacks.
 
+## 0.4.0
+
+Added:
+
+- `partdesign.horihole`: a flat-roof horizontal hole (Horiholes 2) that compensates for rounded extrusion edges at a
+  given layer height.
+
+Changed:
+
+- README: slice with support off to judge bridges; overhang area alone does not decide support.
+
 ## 0.3.0
 
 Breaking:
