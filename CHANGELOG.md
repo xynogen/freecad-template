@@ -4,6 +4,20 @@ Semantic versioning: while the version is 0.x, a breaking change bumps the minor
 `pyproject.toml`; each release is tagged `v<version>`. A project copied from this template can compare its version with
 the template's to see which framework changes it lacks.
 
+## 0.3.0
+
+Breaking:
+
+- `Project` needs `max_overhang_deg`; `config.Printer` needs `layer_height` and `max_overhang_deg`.
+- `pipeline.part_report()` takes `overhang_mm2`; `output.three_mf()` returns the mesh instead of its triangle count.
+
+Added:
+
+- `PrintRotation.up`: the part direction that points up on the bed.
+- `geom.teardrop` and `partdesign.teardrop` (pointed or flat top) for horizontal holes; the bracket's upright hole uses it.
+- `geom.counterbore_bridge`: two one-layer steps for a counterbore that opens toward the bed.
+- `output.overhang_area`: `Report.max_overhang_deg` and `overhang_mm2` per part; `build.log` warns on overhang.
+
 ## 0.2.0
 
 Added:
